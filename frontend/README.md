@@ -6,4 +6,4 @@ Frontend exposes cookie-auth login and English audio upload (.mp3/.wav/.m4a/.fla
 
 Cloudflare Workers/static hosting has been considered; **academic brief explicitly requires a containerized frontend**, so implement a Dockerfile/container or obtain instructor approval for equivalent hosting. Framework has not been fixed in approved decisions.
 
-Coordinate API and shared-contract changes with Gateway; manual acceptance in [deployment/ACCEPTANCE.md](../deployment/ACCEPTANCE.md).
+Coordinate API and shared-contract changes with Gateway; manual acceptance in [deployment/ACCEPTANCE.md](../devops/deployment/ACCEPTANCE.md).
