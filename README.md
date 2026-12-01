@@ -24,7 +24,7 @@
 5. DevOps: Terraform Proxmox VM, Ansible Vault, Jenkins unit tests/build→Docker Hub immutable SHA images→Ansible deploy, Nagios. Manual end-to-end and resilience tests are required before signoff.
 
 ## Collaboration
-Use feature branches (`feature/backend`, `frontend`, `devops`) and PRs to main; preserve work from other collaborators, especially existing authentication and renderer/transcriber implementations. Service owners coordinate any change to shared/contracts or deployment. Secrets, tfstate and env credentials never belong in Git.
+Use feature branches (`feature/backend`, `frontend`, `devops`) and PRs to main; preserve work from other collaborators, especially existing authentication and renderer/transcriber implementations. Service owners coordinate changes to devops/deployment/EVENT_CONTRACT.md and devops/deployment/compose.yaml. Secrets, tfstate and env credentials never belong in Git.
 
 **Academic deviation:** Vagrant is named by the original assignment but Q30 selects Terraform; instructor approval or supplemental Vagrant evidence is still needed. A frontend Docker image is also academically required; the current Cloudflare-hosted frontend-only plan is not automatically sufficient.
 
