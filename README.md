@@ -9,18 +9,18 @@
 | [Transcriber](services/transcriber/SERVICE_SPEC.md) | English Groq Whisper, audio.ready → transcript.ready | [Corrections](services/transcriber/CORRECTIONS.md) |
 | [Renderer](services/renderer/SERVICE_SPEC.md) | Groq text LLM, transcript.ready → document.ready | [Corrections](services/renderer/CORRECTIONS.md) |
 | [Frontend](frontend/SERVICE_SPEC.md) | Cookie login, upload, job+email status | [Corrections](frontend/CORRECTIONS.md) |
-| [Deployment](deployment/SYSTEM_SPEC.md) | Single Compose, PostgreSQL, RabbitMQ, SMTP/Cloudflare, shared file volume | [Corrections](deployment/CORRECTIONS.md) |
-| [Terraform](infrastructure/terraform/SPEC.md) | Proxmox Ubuntu VM provisioning | [Corrections](infrastructure/terraform/CORRECTIONS.md) |
-| [Ansible](infrastructure/ansible/SPEC.md) | Guest config, Docker and Vault | [Corrections](infrastructure/ansible/CORRECTIONS.md) |
-| [Nagios](infrastructure/monitoring/SPEC.md) | Read-only monitoring, alerts | [Corrections](infrastructure/monitoring/CORRECTIONS.md) |
+| [Deployment](devops/deployment/SYSTEM_SPEC.md) | Single Compose, PostgreSQL, RabbitMQ, SMTP/Cloudflare, shared file volume | [Corrections](devops/deployment/CORRECTIONS.md) |
+| [Terraform](devops/infrastructure/terraform/SPEC.md) | Proxmox Ubuntu VM provisioning | [Corrections](devops/infrastructure/terraform/CORRECTIONS.md) |
+| [Ansible](devops/infrastructure/ansible/SPEC.md) | Guest config, Docker and Vault | [Corrections](devops/infrastructure/ansible/CORRECTIONS.md) |
+| [Nagios](devops/infrastructure/monitoring/SPEC.md) | Read-only monitoring, alerts | [Corrections](devops/infrastructure/monitoring/CORRECTIONS.md) |
 
-**CI/CD:** [Jenkins and Docker Hub](deployment/CICD.md) · **Manual acceptance:** [Deployment tests](deployment/ACCEPTANCE.md) · **Wire contracts:** [Shared contracts](shared/contracts/README.md).
+**CI/CD:** [Jenkins and Docker Hub](devops/deployment/CICD.md) · **Manual acceptance:** [Deployment tests](devops/deployment/ACCEPTANCE.md) · **Wire contracts:** [Shared contracts](devops/deployment/EVENT_CONTRACT.md).
 
 ## Quick technical summary
 1. Frontend on `app.lithoapp.online` authenticates with Gateway `api.lithoapp.online` (JWT Secure HttpOnly cookie), submits a single English .mp3/.wav/.m4a/.flac file ≤24,000,000 bytes, chooses course or discussion; Gateway responds 202 and maintains job status.
 2. Gateway transactionally stores job+outbox in PostgreSQL then sends `audio.ready` to RabbitMQ. Transcriber writes `transcript.txt`; Renderer writes `result.md`, using one shared Docker volume and schema-v1 events.
 3. Gateway internal worker tracks `job.status` and `document.ready`, sends Gmail SMTP attachment, records provider acceptance and then cleans job files. No preview/download. Database rows kept. Three processing attempts, durable quorum queues and four DLQs, at-least-once and terminal protections.
-4. Exactly three application Python containers, plus PostgreSQL, RabbitMQ and optional Cloudflare Tunnel. Canonical [deployment/compose.yaml](deployment/compose.yaml); `services/docker-compose.yaml` is retired and should not be used.
+4. Exactly three application Python containers, plus PostgreSQL, RabbitMQ and optional Cloudflare Tunnel. Canonical [deployment/compose.yaml](devops/deployment/compose.yaml); `services/docker-compose.yaml` is retired and should not be used.
 5. DevOps: Terraform Proxmox VM, Ansible Vault, Jenkins unit tests/build→Docker Hub immutable SHA images→Ansible deploy, Nagios. Manual end-to-end and resilience tests are required before signoff.
 
 ## Collaboration
