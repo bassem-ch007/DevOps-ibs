@@ -10,4 +10,4 @@ Code lives at `app/`; runtime entrypoint is `python -m app.consumer`. The Render
 - Three attempts with bounded backoff and confirmed FAILED before DLQ for attributable jobs. Existing runtime UID1000 retained.
 - Gateway is solely responsible for job DB updates, Gmail SMTP and file cleanup after email SENT commit. Renderer must not send mail or expose user-facing document downloads.
 
-Use [shared contracts](../../shared/contracts/README.md), [Gateway spec](../gateway/SERVICE_SPEC.md), [Transcriber spec](../transcriber/SERVICE_SPEC.md), and [deployment manual acceptance](../../deployment/ACCEPTANCE.md) for cross-service tests.
+Use [shared contracts](../../devops/deployment/EVENT_CONTRACT.md), [Gateway spec](../gateway/SERVICE_SPEC.md), [Transcriber spec](../transcriber/SERVICE_SPEC.md), and [deployment manual acceptance](../../devops/deployment/ACCEPTANCE.md) for cross-service tests.
