@@ -54,7 +54,8 @@ services:
         max-size: "5m"
         max-file: "2"
 
-  # Application 1 of 3: HTTP gateway plus internally managed async delivery consumer.
+  # Application 1 of 3: only application with PostgreSQL access.
+  # Runs HTTP API, supervised RabbitMQ status/delivery consumers, SMTP, and internal publish retry.
   gateway:
     image: ${DOCKERHUB_NAMESPACE:?Set DOCKERHUB_NAMESPACE}/devops-ibs-gateway:${IMAGE_TAG:?Set IMAGE_TAG}
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
@@ -86,7 +87,7 @@ services:
         condition: service_healthy
     expose:
       - "8000"
-    # App team implements /health/ready and manages its RabbitMQ background task.
+    # App team implements /health/ready and supervised consumers for q.delivery + q.status.
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready',timeout=3)"]
       interval: 20s
@@ -101,14 +102,13 @@ services:
         max-size: "5m"
         max-file: "2"
 
-  # Application 2 of 3: audio.ready -> transcript.ready.
+  # Application 2 of 3: audio.ready -> transcript.ready; no DB connection.
   transcriber:
     image: ${DOCKERHUB_NAMESPACE:?Set DOCKERHUB_NAMESPACE}/devops-ibs-transcriber:${IMAGE_TAG:?Set IMAGE_TAG}
     command: ["python", "-m", "app.consumer"]
     restart: unless-stopped
     init: true
     environment:
-      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       RABBITMQ_URL: ${RABBITMQ_URL:?Set RABBITMQ_URL}
       WORKSPACE_DIR: /workspace
       TRANSCRIBER_WORK_DIR: /workspace/transcriber
@@ -121,8 +121,6 @@ services:
     networks:
       - backend
     depends_on:
-      postgres:
-        condition: service_healthy
       rabbitmq:
         condition: service_healthy
     security_opt:
@@ -133,14 +131,13 @@ services:
         max-size: "5m"
         max-file: "2"
 
-  # Application 3 of 3: transcript.ready -> document.ready.
+  # Application 3 of 3: transcript.ready -> document.ready; no DB connection.
   renderer:
     image: ${DOCKERHUB_NAMESPACE:?Set DOCKERHUB_NAMESPACE}/devops-ibs-renderer:${IMAGE_TAG:?Set IMAGE_TAG}
     command: ["python", "-m", "app.consumer"]
     restart: unless-stopped
     init: true
     environment:
-      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       RABBITMQ_URL: ${RABBITMQ_URL:?Set RABBITMQ_URL}
       WORKSPACE_DIR: /workspace
       RENDERER_WORK_DIR: /workspace/renderer
@@ -153,8 +150,6 @@ services:
     networks:
       - backend
     depends_on:
-      postgres:
-        condition: service_healthy
       rabbitmq:
         condition: service_healthy
     security_opt:

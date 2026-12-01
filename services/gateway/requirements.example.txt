@@ -1,0 +1,9 @@
+# Suggested dependencies only; backend must select/pin compatible versions.
+fastapi
+uvicorn
+pydantic
+sqlalchemy
+psycopg[binary]
+aio-pika
+argon2-cffi
+PyJWT

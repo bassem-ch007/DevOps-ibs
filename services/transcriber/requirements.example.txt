@@ -1,0 +1,4 @@
+# Suggested dependencies only; backend must select/pin compatible versions.
+aio-pika
+groq
+pydantic

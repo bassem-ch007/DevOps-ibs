@@ -1,112 +1,98 @@
-# DevOps-ibs — Docker Compose contract (three application services)
+# Deployment integration contract — DevOps-ibs
 
-This README describes the **current simplified Compose baseline**, not a claim that the Python code or Docker Hub images already exist. Runtime target: the Ubuntu VM on Lenovo Proxmox. Docker must not be installed on the Proxmox hypervisor.
+This folder is owned primarily by the `devops` branch. The Compose file describes **exactly three application containers** (`gateway`, `transcriber`, `renderer`) plus infrastructure (`postgres`, `rabbitmq`, optional `cloudflared`). Jenkins and Nagios are configured by Ansible, not started by this application Compose file.
 
-## What runs?
+> **Template, not a running app.** The Python code, three built Docker images, database schema, queues, delivery consumer, event publisher, Groq configuration and smoke tests must be implemented by the team. The Dockerfiles and dependency placeholders in the backend folders are starting points, not finished packages.
 
-There are **exactly three application containers**: `gateway`, `transcriber`, and `renderer`. The gateway handles HTTP authentication/upload/status **and** consumes the completed-document event to send SMTP email. There is **no gateway-delivery container and no gateway-outbox container**.
-
-There are also three infrastructure containers: `postgres`, `rabbitmq`, and optionally `cloudflared` under the `public` profile. Jenkins and Nagios will be managed separately by Ansible on the VM.
+## Overall flow
 
 ```mermaid
-flowchart TB
-  Browser[Browser on Cloudflare Workers frontend] -->|HTTPS| Tunnel[Cloudflare Tunnel]
-  Tunnel --> G[Gateway FastAPI + internal delivery consumer]
-  G --> DB[(PostgreSQL)]
-  G --> MQ[(RabbitMQ)]
-  G <--> V[(ONE shared pipeline_work volume)]
-  MQ -->|audio.ready| T[Transcriber]
-  T -->|Whisper API| Groq[Groq]
-  T <--> V
-  T -->|transcript.ready| MQ
-  MQ -->|transcript.ready| R[Renderer]
-  R -->|Groq LLM| Groq
-  R <--> V
-  R -->|document.ready| MQ
-  MQ -->|document.ready| G
-  G -->|SMTP TLS attachment| Email[Registered user's email]
+flowchart LR
+  UI[Cloudflare frontend] -->|Auth/upload/status HTTPS| GW[Gateway]
+  GW -->|audio.ready| MQ[(RabbitMQ)]
+  MQ -->|q.transcribe| TR[Transcriber]
+  TR -->|transcript.ready| MQ
+  MQ -->|q.render| RN[Renderer]
+  RN -->|document.ready| MQ
+  MQ -->|q.delivery| GW
+  TR -->|job.status| MQ
+  RN -->|job.status| MQ
+  MQ -->|q.status| GW
+  GW -->|Only DB client| DB[(PostgreSQL)]
+  GW -->|SMTP with .md| Mail[Registered user email]
+  GW --- FS[(pipeline_work)]
+  TR --- FS
+  RN --- FS
 ```
 
-The frontend receives job progress and email status, **never the generated Markdown**. No download endpoint or Markdown preview. `COMPLETED` means the SMTP provider accepted the message, not guaranteed arrival in the inbox.
+- Gateway owns **all PostgreSQL connections and migrations**, user accounts, jobs/status updates, email address, upload validation, and SMTP.
+- Workers use RabbitMQ + shared files + Groq. **They have no database credentials or network dependency on PostgreSQL in Compose.**
+- RabbitMQ transports small events and keeps in-flight messages; PostgreSQL is the authoritative record of job state.
+- `COMPLETED` means SMTP accepted the `.md` email attachment, not that the user received it in the inbox.
+- Frontend shows **status only**; there is no Markdown preview, file download or document endpoint.
 
-## Three codebases, three app containers
+## Compose service contracts
 
-| Compose name | Docker Hub image | Command and responsibilities |
-| --- | --- | --- |
-| `gateway` | `<namespace>/devops-ibs-gateway:<tag>` | `uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1`; FastAPI API plus internally managed background RabbitMQ consumer for `document.ready`, SMTP delivery and job reconciliation |
-| `transcriber` | `<namespace>/devops-ibs-transcriber:<tag>` | `python -m app.consumer`; consumes `audio.ready`, calls Groq Whisper, saves transcript, publishes `transcript.ready` |
-| `renderer` | `<namespace>/devops-ibs-renderer:<tag>` | `python -m app.consumer`; consumes `transcript.ready`, validates LLM output, writes Markdown, publishes `document.ready` |
+| Service | Docker image | Listens on | Networks | Env inputs | Mounted volume |
+| --- | --- | --- | --- | --- | --- |
+| `gateway` | `$DOCKERHUB_NAMESPACE/devops-ibs-gateway:$IMAGE_TAG` | TCP 8000 (internal only) | `edge`, `backend` | DB URL, RabbitMQ URL, JWT, SMTP, allowed origin, workspace | `pipeline_work:/workspace` |
+| `transcriber` | `.../devops-ibs-transcriber:$IMAGE_TAG` | No HTTP inbound port | `backend` | RabbitMQ URL, Groq key, model, workspace | `pipeline_work:/workspace` |
+| `renderer` | `.../devops-ibs-renderer:$IMAGE_TAG` | No HTTP inbound port | `backend` | RabbitMQ URL, Groq key, model, workspace | `pipeline_work:/workspace` |
+| `postgres` | `postgres:17-alpine` | 5432 within backend | `backend` | DB name/user/password | `postgres_data` |
+| `rabbitmq` | `rabbitmq:4-alpine` | 5672 within backend | `backend` | Broker user/password/vhost | `rabbitmq_data` |
+| `cloudflared` | Cloudflare connector (profile `public`) | Outgoing connector | `edge` | Tunnel token | None |
 
-**Gateway engineering requirement:** implement an asynchronous consumer with supervised startup/shutdown in the FastAPI application's lifespan, with reconnect handling, bounded concurrency, and no blocking synchronous SMTP call on the HTTP event loop. Use `--workers 1` so exactly one consumer is launched. Before scaling web workers, decouple consumer ownership or add a safe leader-election/consumer-claim strategy.
+**No `ports:` are published.** Docker service-name DNS works between containers on a common network, even if a service has no `expose:` declaration. `cloudflared` reaches `http://gateway:8000`; gateway uses `postgres:5432` and `rabbitmq:5672`; both workers use `rabbitmq:5672`. External Groq and SMTP calls are outbound HTTPS/SMTP connections.
 
-**Important reliability tradeoff:** Removing the independent outbox publisher container does **not** mean the transactional outbox was for logging. The outbox prevents jobs being lost if a process commits PostgreSQL state but crashes before publishing to RabbitMQ. For this simplified three-container design, the **gateway and each worker must own publishing/reconciliation internally**, including replay of unpublished outbox records after reconnect/restart. Alternatively, accept a documented loss window for an academic proof of concept. RabbitMQ's own data volume preserves broker state but **cannot recover a job event never published to RabbitMQ**. Logs are not a replacement for reliable message publishing.
+### Python entrypoint contract
 
-RabbitMQ queues/bindings and dead-letter behavior must be declared idempotently by application code. Compose only starts the broker.
+Compose expects these modules/entrypoints **after backend team implementation**:
 
-## One shared Docker volume, three distinct workspaces
+- Gateway: `uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1`. FastAPI lifespan must launch/supervise nonblocking RabbitMQ consumers for `q.delivery` and `q.status`, plus reliable event publication/reconciliation. If a broker consumer dies, it must be restarted or readiness should fail. Do not run blocking synchronous SMTP on the FastAPI event loop.
+- Transcriber: `python -m app.consumer`; waits on `q.transcribe`, reads audio, calls Groq Whisper, writes transcript, emits `transcript.ready` and `job.status`.
+- Renderer: `python -m app.consumer`; waits on `q.render`, reads transcript, calls Groq text model, writes Markdown, emits `document.ready` and `job.status`.
 
-**Exactly one shared application named volume:** `pipeline_work`. Each application container mounts the same physical volume at `/workspace`, while writing to its **own subdirectory**:
+These paths are agreed *entrypoint conventions*, not existing working modules; coordinate any renaming through the DevOps branch.
+
+## One named application volume, separate stage workspaces
+
+Each application mounts the **same** `pipeline_work` named volume at `/workspace`, and its files live in a separate directory:
 
 ```text
 /workspace/
-├── gateway/
-│   └── <job_uuid>/
-│       └── source.mp3        # gateway writes validated audio
-├── transcriber/
-│   └── <job_uuid>/
-│       └── transcript.txt    # transcriber writes raw text
-└── renderer/
-    └── <job_uuid>/
-        └── result.md         # renderer writes final file
+├── gateway/<job_uuid>/source.mp3
+├── transcriber/<job_uuid>/transcript.txt
+└── renderer/<job_uuid>/result.md
 ```
 
-| Container | Work directory environment variable | Writes | Reads |
+The filename `source.mp3` is illustrative: the gateway and backend team must agree on validation/normalization and include the validated filename in the `audio.ready` envelope if multiple audio formats are supported. Services use only job-scoped, validated paths. Do not trust a user-controlled filepath in an event. Workspaces are **logical conventions**, not separate mount-level access restrictions; use consistent container UID/GID and guarded file paths. Atomic rename when input/output is ready. Gateway deletes job files after SMTP acceptance and status commit, with a bounded cleanup policy for orphaned files.
+
+PostgreSQL and RabbitMQ have **separate internal state volumes** that are never mounted by application workers. RabbitMQ's volume does not store complete application logs and cannot recover events that were never published.
+
+## RabbitMQ exchange, queues, payloads, failures
+
+Detailed schemas and examples: [shared contracts](../shared/contracts/README.md), [JSON event examples](../shared/contracts/examples/README.md).
+
+Declare a durable topic exchange `pipeline.events` and queues/bindings:
+
+| Routing key | Queue | Publisher | Consumer |
 | --- | --- | --- | --- |
-| gateway | `GATEWAY_WORK_DIR=/workspace/gateway` | Gateway upload area | `/workspace/renderer/<job_id>/result.md` for SMTP |
-| transcriber | `TRANSCRIBER_WORK_DIR=/workspace/transcriber` | Raw transcript area | `/workspace/gateway/<job_id>/source.mp3` |
-| renderer | `RENDERER_WORK_DIR=/workspace/renderer` | Final Markdown area | `/workspace/transcriber/<job_id>/transcript.txt` |
+| `audio.ready` | `q.transcribe` | Gateway | Transcriber |
+| `transcript.ready` | `q.render` | Transcriber | Renderer |
+| `document.ready` | `q.delivery` | Renderer | Gateway |
+| `job.status` | `q.status` | Transcriber or renderer | Gateway |
 
-These variables are **contracts the application developers must implement**; Compose cannot enforce that an application writes only within its assigned subfolder. All three containers technically have access to the whole volume. Use job UUIDs, shared file permissions, non-root users, safe path validation and atomic writes. The gateway deletes the three job-specific folders after safe SMTP acceptance and database status recording, with a periodic cleanup task for abandoned jobs.
+Every event includes `event_id`, `job_id`, `event_type`, `schema_version`, `attempt`, `created_at`; status messages also include `stage`, `status` and bounded `error_code`. `audio.ready` and `transcript.ready` pass an allowlisted `render_type` because workers cannot query the DB. **Do not include user email, JWT, raw audio, transcript or Markdown in RabbitMQ.**
 
-The `postgres_data` and `rabbitmq_data` volumes are separate **internal infrastructure state volumes**, not a second/third shared application workspace. RabbitMQ's volume is for durable broker state; it is not a general logging store.
+**Initial retry proposal:** consumer prefetch 1; on transient error retry with bounded backoff (e.g. 10 s, then 30 s), then failure event/DLQ after three total attempts. Permanent invalid-input errors go straight to failure. Configure retry and dead-letter handling in the backend RabbitMQ clients/topology; Compose itself only starts the broker. Manual ACK only after file is safely committed and subsequent events have publisher confirms. Worker messages are **at-least-once**, not exactly once; deduplicate by `event_id`/`job_id` and existing stage output.
 
-## Events and API
+**Important:** We removed a separate outbox container for simplicity. It was not a logging container: it was for reliable post-DB publish. The gateway must do durable dispatch/reconciliation **inside the gateway process**, e.g. maintain a DB outbox table and retry unpublished records at startup/periodically without blocking requests. Workers without DB should confirm publication of their next event **before ACK** of the current event. This avoids common loss windows but still needs idempotency and failure tests. Gateway consumes `job.status` and updates PostgreSQL with monotonic transitions; delayed events cannot regress a completed job.
 
-Exchange: `pipeline.events` (durable topic).
+**Minimal operational logging:** structured stdout with job ID/stage/attempt/error code (no content) + PostgreSQL job metadata; Docker has rotating 5 MB x 2 logs per service. RabbitMQ queues are **not** an audit log; ACKed messages are removed.
 
-| Event | Queue | Consumer |
-| --- | --- | --- |
-| `audio.ready` | `q.transcribe` | transcriber |
-| `transcript.ready` | `q.render` | renderer |
-| `document.ready` | `q.delivery` | gateway (internal consumer) |
+## Development and deployment
 
-Small event envelope: `event_id`, `job_id`, `event_type`, `schema_version`, `attempt`, UTC timestamp. Do not send audio or Markdown in broker messages. PostgreSQL stores authoritative stages: `QUEUED -> TRANSCRIBING -> TRANSCRIBED -> RENDERING -> DOCUMENT_READY -> EMAIL_SENDING -> COMPLETED`. Duplicate messages must not cause repeated costly model work. SMTP acceptance and failed delivery have separate status/error information.
-
-Suggested HTTP routes:
-- `POST /auth/register` (if enabled), `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`.
-- `POST /jobs`: authenticated multipart audio + allowlisted render type; returns HTTP 202 `job_id`.
-- `GET /jobs/{id}`: owner-only stage/status/email outcome, **no file contents or download URL**.
-- `GET /health/live`, `GET /health/ready`: minimal probes.
-
-Auth: Secure HttpOnly host-only JWT cookie and `credentials: "include"` for frontend calls from `https://app.lithoapp.online` to `https://api.lithoapp.online`. Restricted credentialed CORS, CSRF defense, server-side ownership checks and server-owned registered recipient address.
-
-## Compose options explained
-
-There are no `x-app-base`, `x-app-env`, YAML anchors or merge aliases in this simplified file. Each application container declares its settings explicitly.
-
-- `restart: unless-stopped`: Docker restarts crashed services, except after an explicit administrative stop.
-- `init: true`: handles child-process reaping and signal forwarding within the container.
-- `networks: [backend]` means the service joins the private backend bridge. The gateway joins both `backend` and `edge`; the tunnel joins only `edge`. No database/queue ports are published to the host.
-- `security_opt: [no-new-privileges:true]`: prevents gaining new privileges via setuid/setgid/file-capability mechanisms on exec; it is defense in depth, not a replacement for running as a non-root user.
-- Docker `json-file` logging with `max-size: 5m`, `max-file: 2` keeps **bounded diagnostic stdout/stderr logs** (not raw transcript contents). RabbitMQ's own volume persists broker state independently.
-- `${NAME:?Set NAME}` requires a nonempty environment variable; `${NAME:-default}` supplies a default. Ansible Vault/Jenkins provide actual secrets.
-- `depends_on: condition: service_healthy` waits for startup checks, not lifetime availability. Consumers must reconnect when broker/DB restarts.
-
-## Configuration and commands
-
-Use `deployment/.env.example` as a template and create a local, untracked `deployment/.env`. Fill real unique DB/broker credentials, JWT signing key, Groq and SMTP API credentials, Docker Hub namespace and image tag. Do not commit secrets or place them in Docker image layers. The app image commands and health endpoints will only work once developers have implemented them.
-
-Run on the **Ubuntu VM**, from repository root:
+Copy `deployment/.env.example` to `deployment/.env` locally; inject actual secrets via Ansible Vault/Jenkins credentials. The `.env` file provides Compose interpolation values, and only the service's `environment:` entries are injected into that container. **Only the gateway has `DATABASE_URL` in its Compose environment.** Do not place Groq keys in gateway, or JWT/SMTP credentials in workers.
 
 ```bash
 docker compose --env-file deployment/.env -f deployment/compose.yaml config --quiet
@@ -115,28 +101,8 @@ docker compose --env-file deployment/.env -f deployment/compose.yaml up -d
 docker compose --env-file deployment/.env -f deployment/compose.yaml ps
 ```
 
-For public operation, configure Cloudflare Tunnel public hostname `api.lithoapp.online` to route to `http://gateway:8000` from the connector, set `CLOUDFLARE_TUNNEL_TOKEN`, then:
+Cloudflare Tunnel is optional until public deployment. Configure `api.lithoapp.online` tunnel ingress to `http://gateway:8000`, then start the `public` profile. Frontend is independently hosted on Cloudflare Workers at `app.lithoapp.online`. Tailscale protects admin SSH/Proxmox/Jenkins/Nagios. No router port forwarding.
 
-```bash
-docker compose --env-file deployment/.env -f deployment/compose.yaml --profile public up -d
-```
+**DevOps ownership:** Terraform (Ubuntu guest on Proxmox), Ansible/Vault (Docker/Jenkins/Nagios/guest setup), Jenkins (test → build three images → push Docker Hub SHA tags → Compose deploy), Cloudflare Tunnel and Nagios. CI should fail on incompatible shared-contract or Compose changes. VM physical constraints: 7.5 GiB host RAM; start with one consumer per worker and Jenkins executor 1; avoid simultaneous resource-heavy builds/tests.
 
-Public access routes only to gateway through Cloudflare Tunnel. Do not publish Proxmox, Jenkins, Nagios, RabbitMQ management, PostgreSQL or worker ports to the internet. Tailscale remains the private management plane.
-
-## CI/CD and infrastructure
-
-Terraform provisions one Ubuntu VM on Lenovo Proxmox, and Ansible configures guest services and Vault-protected runtime credentials. Jenkins with one local executor runs tests, builds three Python images, pushes versioned tags to Docker Hub and deploys Compose. Wrangler deploys the Cloudflare frontend separately. Nagios monitors VM/services and queues. Terraform replacing the academic brief's Vagrant requirement requires instructor acceptance.
-
-The host has 7.5 GiB RAM; begin with one worker per processing stage and avoid Jenkins builds concurrently with demanding tests.
-
-## Acceptance tests
-
-1. Exactly three application containers are launched: `gateway`, `transcriber`, `renderer`.
-2. All three see the same named `pipeline_work` volume, while writing into separate subdirectories.
-3. Gateway handles upload, job metadata, completed-document consumption and SMTP without blocking HTTP requests.
-4. Three events advance a single job, and the browser sees status only.
-5. RabbitMQ restart/reconnect, duplicate message and SMTP failure do not silently lose jobs or redo unrelated model work.
-6. Successful SMTP sends `.md` attachment; no frontend download endpoint is implemented.
-7. Backend deployment uses Docker Hub images and Jenkins; Terraform/Ansible remain outside app Compose.
-
-**Implementation note:** This is a deployment contract. Application modules/images, exchange/queue setup, database migrations, secure secrets and Cloudflare route still must be provided by the team before end-to-end execution.
+**End-to-end readiness is not yet achieved.** No application images or Python programs are guaranteed to exist. Before the demo, test authentication/job ownership, valid audio, RabbitMQ queue routing, one file produced per stage, background SMTP sent, status-only frontend, broker crash/reconnection, duplicates, failure retries and resource usage.

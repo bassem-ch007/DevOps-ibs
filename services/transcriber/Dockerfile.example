@@ -1,0 +1,8 @@
+# Example only. Backend developers must implement app.consumer and dependencies.
+FROM python:3.12-slim
+WORKDIR /srv/app
+# COPY requirements.txt .
+# RUN pip install --no-cache-dir -r requirements.txt
+COPY app/ ./app/
+# Use a non-root UID/GID and grant access to /workspace.
+CMD ["python", "-m", "app.consumer"]

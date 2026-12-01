@@ -1,19 +1,51 @@
-# Shared contracts
+# Shared application contracts — agreed mock baseline
 
-Shared schemas and stable conventions, **not shared business logic**. Backend and frontend agree on HTTP endpoints and status responses; three Python services agree on event messages and workspace paths.
+These are **interface examples** for backend, frontend and DevOps collaboration; they are not executable code, definitive schemas or verified API implementation. Keep compatible when working on each branch; changes require a reviewed contract PR.
 
-## HTTP (draft)
+## HTTP endpoints (Gateway is the only public backend)
 
-- `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` and optionally `POST /auth/register`.
-- `POST /jobs`: multipart `audio` + allowlisted `render_type`; returns HTTP 202 + `job_id`.
-- `GET /jobs/{id}`: owner-only `status`, `stage`, `email_status`, `error_code` **without document content**.
-- `GET /health/live`, `GET /health/ready` for operational checks.
-- **No** `GET /jobs/{id}/download`.
+| Method | Path | Request / response |
+| --- | --- | --- |
+| POST | `/auth/login` | email/password; sets Secure HttpOnly JWT cookie |
+| POST | `/auth/logout` | clear/revoke cookie |
+| GET | `/auth/me` | authenticated user (registered email) |
+| POST | `/auth/register` | optional account creation |
+| POST | `/jobs` | multipart audio + allowlisted `render_type`; HTTP 202 `{job_id,status:"QUEUED"}` |
+| GET | `/jobs/{id}` | owner-only job status, stage, email_status, bounded error_code |
+| GET | `/health/live`, `/health/ready` | minimal monitoring probes |
 
-## RabbitMQ
+**No Markdown preview, download URL or `/jobs/{id}/download` endpoint.** Final result goes exclusively as an SMTP attachment to registered user's email.
 
-Exchange `pipeline.events` (topic). `audio.ready` -> `q.transcribe` -> transcriber; `transcript.ready` -> `q.render` -> renderer; `document.ready` -> `q.delivery` -> gateway.
+## RabbitMQ contract
 
-Minimal envelope: `event_id`, `job_id`, `event_type`, `schema_version`, `attempt`, `created_at`. Files travel through one mounted `pipeline_work` volume, not the broker.
+Durable topic exchange `pipeline.events`:
 
-Broker topology declaration, delivery retries, outbox reconciliation and error codes are **application responsibilities**. Contract schemas should be versioned and tested before merging.
+| Routing key | Queue | Producer | Consumer |
+| --- | --- | --- | --- |
+| `audio.ready` | `q.transcribe` | Gateway | Transcriber |
+| `transcript.ready` | `q.render` | Transcriber | Renderer |
+| `document.ready` | `q.delivery` | Renderer | Gateway |
+| `job.status` | `q.status` | Transcriber + Renderer | Gateway |
+
+Event envelope common: `event_id` (unique), `event_type`, `job_id`, `schema_version` (integer), `attempt` (integer >=1), `created_at` (UTC ISO8601).
+
+- `audio.ready`: adds `render_type` and normalized `audio_filename` (workers cannot fetch metadata from PostgreSQL).
+- `transcript.ready`: adds `render_type`.
+- `document.ready`: job ID sufficient; output file path is fixed by workspace contract.
+- `job.status`: adds `stage`, `status` (`STARTED`, `SUCCEEDED`, `RETRY_PENDING`, `FAILED`), and `error_code` (nullable, bounded). Gateway persists the status with job ownership; workers have **no database credentials**.
+
+Job state transitions must not regress due to reordered status events. Gateway is sole owner of PostgreSQL migrations and job/user/session schemas. RabbitMQ is delivery coordination, not a permanent audit log. In the simplified three-container architecture, gateway supervises internal status+delivery consumers and its own durable publisher/reconciliation; workers use publisher confirms before ACK, idempotency and retry/DLQ. Concrete queue declaration, schemas and timeout numbers must be agreed in backend implementation.
+
+## File contract
+
+Single shared Docker named volume `pipeline_work` mounted as `/workspace` to gateway/transcriber/renderer. Per-job paths:
+
+```text
+/workspace/gateway/<job_id>/<validated_audio_filename>
+/workspace/transcriber/<job_id>/transcript.txt
+/workspace/renderer/<job_id>/result.md
+```
+
+No RabbitMQ event carries raw data, user email or arbitrary file paths. Files must be atomically written and handled with safe per-job IDs. Gateway sends Markdown via SMTP, then cleans up according to the configured policy. Credentials go through runtime environment/Ansible Vault, never git.
+
+See [event examples](examples/README.md) and [deployment guide](../../deployment/README.md).

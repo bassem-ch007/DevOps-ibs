@@ -1,0 +1,10 @@
+{
+  "event_id": "a8c8f998-5747-4de8-a84d-2c2cf36d78a6",
+  "event_type": "audio.ready",
+  "job_id": "34e842be-ed75-4c82-a7f9-b09d667e3a6b",
+  "schema_version": 1,
+  "attempt": 1,
+  "created_at": "2026-12-01T01:00:00Z",
+  "render_type": "course",
+  "audio_filename": "source.mp3"
+}

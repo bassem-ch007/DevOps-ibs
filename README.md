@@ -51,9 +51,9 @@ Empty directories are represented by a small README until each developer adds th
 
 - **Three app containers:** `gateway`, `transcriber`, `renderer`; `postgres`, `rabbitmq` and optional `cloudflared` are infrastructure services.
 - **Exactly one shared application volume:** `pipeline_work`, mounted by the three app containers as `/workspace`. Each writes its own directory: `/workspace/gateway`, `/workspace/transcriber`, `/workspace/renderer`.
-- **PostgreSQL and RabbitMQ** have independent internal state volumes.
+- **Only the gateway connects to PostgreSQL.** Transcriber and renderer report progress through RabbitMQ `job.status` events, and PostgreSQL/RabbitMQ retain separate internal state volumes.
 - **Cloudflare Workers** serves frontend; **Cloudflare Tunnel** reaches the gateway; **Tailscale** is private administration.
 - **Terraform** provisions one Ubuntu VM on Proxmox; **Ansible/Vault** configures it; **Jenkins** builds/tests/pushes to Docker Hub/deploys; **Compose** runs the app; **Nagios** monitors it. Replacing the academic brief's Vagrant requirement with Terraform still needs instructor approval.
-- The `deployment/README.md` defines required Python module entrypoints, environment variables, queue bindings, and steps. The actual service images/code are not yet implemented.
+- The `deployment/README.md` defines service dependencies and Compose settings; `shared/contracts/` defines event payloads and status reporting. The actual Python implementation and Docker images are still to be built. The actual service images/code are not yet implemented.
 
 **Notion PRD:** https://app.notion.com/p/42850d342a3c8078bdcdcd9bb77efa23 — consult team decisions and resolve conflicting versions before implementation. Do not assume publication of this skeleton means the app works.
