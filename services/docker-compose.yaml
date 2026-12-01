@@ -1,0 +1,152 @@
+# DevOps-ibs: 3 application containers + infrastructure dependencies.
+# All application containers mount ONE shared named volume at /workspace.
+# Application team implements gateway's RabbitMQ consumer and recovery logic.
+name: devops-ibs
+
+services:
+  # postgres:
+  #   image: postgres:17-alpine
+  #   restart: unless-stopped
+  #   environment:
+  #     POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB}
+  #     POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
+  #     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+  #   volumes:
+  #     - postgres_data:/var/lib/postgresql/data
+  #   networks:
+  #     - backend
+  #   healthcheck:
+  #     test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 8
+  #   security_opt:
+  #     - no-new-privileges:true
+  #   logging:
+  #     driver: json-file
+  #     options:
+  #       max-size: "5m"
+  #       max-file: "2"
+
+  rabbitmq:
+    image: rabbitmq:4-alpine
+    hostname: rabbitmq
+    # Run as the image's rabbitmq user so the healthcheck (rabbitmq-diagnostics) never
+    # creates /var/lib/rabbitmq/.erlang.cookie as root before the server starts; that
+    # race makes RabbitMQ crash with "Error when reading .erlang.cookie: eacces".
+    user: rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?Set RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST:-devops_ibs}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+  # Application 2 of 3: audio.ready -> transcript.ready.
+  transcriber:
+    build:
+      context: ./transcript_service
+      dockerfile: Dockerfile
+    # Queue worker (no HTTP server): consumes q.transcribe, publishes transcript.ready.
+    command: ["python", "-m", "app.consumer"]
+    restart: unless-stopped
+    init: true
+    environment:
+      # DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+      RABBITMQ_URL: ${RABBITMQ_URL:?Set RABBITMQ_URL}
+      WORKSPACE_DIR: /workspace
+      TRANSCRIBER_WORK_DIR: /workspace/transcriber
+      GROQ_API_KEY: ${GROQ_API_KEY:?Set GROQ_API_KEY}
+      TRANSCRIPTION_MODEL: ${TRANSCRIPTION_MODEL:-whisper-large-v3}
+      WORKER_CONCURRENCY: "1"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - pipeline_work:/workspace
+    networks:
+      - backend
+    depends_on:
+      # postgres:
+      #   condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+  
+  renderer:
+    build:
+      context: ./render
+      target: runtime
+    # Queue worker (no HTTP server): consumes q.render, publishes document.ready and job.status.
+    command: ["python", "-m", "app.consumer"]
+    restart: unless-stopped
+    init: true
+    environment:
+      RABBITMQ_URL: ${RABBITMQ_URL:?Set RABBITMQ_URL}
+      WORKSPACE_DIR: /workspace
+      RENDERER_WORK_DIR: /workspace/renderer
+      GROQ_API_KEY: ${GROQ_API_KEY:?Set GROQ_API_KEY}
+      RENDER_MODEL: ${RENDER_MODEL:-openai/gpt-oss-120b}
+      WORKER_CONCURRENCY: "1"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - pipeline_work:/workspace
+    networks:
+      - backend
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+  # Renderer tests and checks (never started by "up"): docker compose run --rm renderer-tests
+  renderer-tests:
+    build:
+      context: ./render
+      target: test
+    profiles: ["test"]
+    volumes:
+      - ./render:/app            # live source: no rebuild needed after editing code
+      - pipeline_work:/workspace # for the coupling check (read only by the scripts)
+    environment:
+      RABBITMQ_URL: ${RABBITMQ_URL:?Set RABBITMQ_URL}
+    networks:
+      - backend
+
+  # Application 3 of 3: transcript.ready -> document.ready.
+  
+networks:
+  backend:
+    driver: bridge
+
+volumes:
+  # One application volume; each service owns its own stage subdirectory inside it.
+  pipeline_work:
+  # Dedicated internal state volumes, not application workspaces.
+  postgres_data:
+  rabbitmq_data:

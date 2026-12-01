@@ -1,0 +1,19 @@
+# Secrets (only the .env.example files are committed)
+.env
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Editors
+.idea/
+.vscode/
+
+# Kept from the original file (these patterns, with a leading dot, match no file yet)
+AGENT_RULES.md
+PRD.md
+CLAUDE.md
+.ruff_cache/
