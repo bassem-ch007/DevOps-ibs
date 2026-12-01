@@ -10,9 +10,9 @@
 | [Renderer](services/renderer/SERVICE_SPEC.md) | Groq text LLM, transcript.ready → document.ready | [Corrections](services/renderer/CORRECTIONS.md) |
 | [Frontend](frontend/SERVICE_SPEC.md) | Cookie login, upload, job+email status | [Corrections](frontend/CORRECTIONS.md) |
 | [Deployment](devops/deployment/SYSTEM_SPEC.md) | Single Compose, PostgreSQL, RabbitMQ, SMTP/Cloudflare, shared file volume | [Corrections](devops/deployment/CORRECTIONS.md) |
-| [Terraform](devops/infrastructure/terraform/SPEC.md) | Proxmox Ubuntu VM provisioning | [Corrections](devops/infrastructure/terraform/CORRECTIONS.md) |
-| [Ansible](devops/infrastructure/ansible/SPEC.md) | Guest config, Docker and Vault | [Corrections](devops/infrastructure/ansible/CORRECTIONS.md) |
-| [Nagios](devops/infrastructure/monitoring/SPEC.md) | Read-only monitoring, alerts | [Corrections](devops/infrastructure/monitoring/CORRECTIONS.md) |
+| [Terraform](devops/infra/terraform/SPEC.md) | Proxmox Ubuntu VM provisioning | [Corrections](devops/infra/terraform/CORRECTIONS.md) |
+| [Ansible](devops/infra/ansible/SPEC.md) | Guest config, Docker and Vault | [Corrections](devops/infra/ansible/CORRECTIONS.md) |
+| [Nagios](devops/infra/monitoring/SPEC.md) | Read-only monitoring, alerts | [Corrections](devops/infra/monitoring/CORRECTIONS.md) |
 
 **CI/CD:** [Jenkins and Docker Hub](devops/deployment/CICD.md) · **Manual acceptance:** [Deployment tests](devops/deployment/ACCEPTANCE.md) · **Wire contracts:** [Shared contracts](devops/deployment/EVENT_CONTRACT.md).
 
