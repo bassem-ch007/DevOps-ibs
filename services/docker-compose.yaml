@@ -92,6 +92,51 @@ services:
       options:
         max-size: "5m"
         max-file: "2"
+  
+  renderer:
+    build:
+      context: ./render
+      target: runtime
+    # Queue worker (no HTTP server): consumes q.render, publishes document.ready and job.status.
+    command: ["python", "-m", "app.consumer"]
+    restart: unless-stopped
+    init: true
+    environment:
+      RABBITMQ_URL: ${RABBITMQ_URL:?Set RABBITMQ_URL}
+      WORKSPACE_DIR: /workspace
+      RENDERER_WORK_DIR: /workspace/renderer
+      GROQ_API_KEY: ${GROQ_API_KEY:?Set GROQ_API_KEY}
+      RENDER_MODEL: ${RENDER_MODEL:-openai/gpt-oss-120b}
+      WORKER_CONCURRENCY: "1"
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - pipeline_work:/workspace
+    networks:
+      - backend
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+  # Renderer tests and checks (never started by "up"): docker compose run --rm renderer-tests
+  renderer-tests:
+    build:
+      context: ./render
+      target: test
+    profiles: ["test"]
+    volumes:
+      - ./render:/app            # live source: no rebuild needed after editing code
+      - pipeline_work:/workspace # for the coupling check (read only by the scripts)
+    environment:
+      RABBITMQ_URL: ${RABBITMQ_URL:?Set RABBITMQ_URL}
+    networks:
+      - backend
 
   # Application 3 of 3: transcript.ready -> document.ready.
   
