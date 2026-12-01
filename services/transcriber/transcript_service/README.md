@@ -11,4 +11,4 @@ The service is a Python RabbitMQ worker under `app/` with entrypoint `python -m 
 - No application PostgreSQL credentials; keep existing non-root runtime user unless integrated filesystem test proves necessary changes.
 - Preserve Gateway `audio.ready` extra fields (file_path/language/input_type/output_type), though this worker does not use them for file selection.
 
-For RabbitMQ details and message examples read [shared contracts](../../../shared/contracts/README.md), [Transcriber specification](../SERVICE_SPEC.md) and [Gateway specification](../../gateway/SERVICE_SPEC.md). Application tests are separate from manual E2E acceptance in [deployment/ACCEPTANCE.md](../../../deployment/ACCEPTANCE.md). No runtime test result is implied by this README.
+For RabbitMQ details and message examples read [shared contracts](../../../devops/deployment/EVENT_CONTRACT.md), [Transcriber specification](../SERVICE_SPEC.md) and [Gateway specification](../../gateway/SERVICE_SPEC.md). Application tests are separate from manual E2E acceptance in [deployment/ACCEPTANCE.md](../../../devops/deployment/ACCEPTANCE.md). No runtime test result is implied by this README.
