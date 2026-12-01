@@ -1,4 +1,4 @@
-# Gateway implementation specification — DevOps-ibs
+> **HISTORICAL IMPLEMENTATION NOTES — NOT THE CURRENT APPROVED REQUIREMENTS (2026-12-02).**\n> Use [SERVICE_SPEC.md](SERVICE_SPEC.md) for the complete approved Gateway behavior and [CORRECTIONS.md](CORRECTIONS.md) for code-specific fixes. Some older recommendations below conflict with approved 24,000,000-byte/four-format/English-only uploads, keeping event extra fields, preserving current CSRF, PostgreSQL init SQL instead of Alembic startup, and retaining current container users. The code and tests are unchanged by this documentation update.\n\n# Gateway implementation specification — DevOps-ibs
 
 **Canonical Gateway implementation handoff.** The implementation branch is `feature/backend`. This document is sufficient for a collaborator (or an AI coding assistant) without access to Notion. **Use the checked-in source and migrations as ground truth for what is implemented**, and the acceptance requirements here for what remains to be completed. Do not silently rewrite other contributors' branches.
 
