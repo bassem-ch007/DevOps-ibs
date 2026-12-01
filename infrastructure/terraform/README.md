@@ -1,3 +1,3 @@
-# Terraform (DevOps branch)
+# Terraform — DevOps handoff\n\n**Approved specification:** [SPEC.md](SPEC.md) · **Implementation corrections:** [CORRECTIONS.md](CORRECTIONS.md) · **Runtime/system integration:** [deployment/SYSTEM_SPEC.md](../../deployment/SYSTEM_SPEC.md).\n\n**Status:** the detailed requirements are documented; actual Terraform/Ansible/Nagios implementation has not been validated. The following historical notes are retained for context.\n\n---\n\n# Terraform (DevOps branch)
 
 Provision one Ubuntu Server VM on Proxmox using cloud-init: CPU/RAM, system disk on local-lvm, network attached to verified Proxmox bridge, SSH public key and guest agent. Run Terraform from a Tailscale-connected admin environment **outside** the guest being recreated. Use least-privilege Proxmox API credentials, version pins and reviewed plans. No credentials or `*.tfstate` committed. Terraform substitution for academic Vagrant requires instructor approval.
