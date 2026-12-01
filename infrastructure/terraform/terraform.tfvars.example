@@ -1,0 +1,13 @@
+# Copy to terraform.tfvars (ignored by Git), then set real local values.
+# These are placeholders, NOT verified Proxmox details.
+proxmox_node      = "REPLACE_NODE_NAME"
+template_vm_id    = 9000
+vm_id             = 200
+vm_name           = "devops-ibs-app"
+vm_cores          = 4
+vm_memory_mib     = 5120
+vm_disk_gib       = 65
+disk_storage      = "local-lvm"
+network_bridge    = "vmbr0"
+guest_username    = "devops"
+ssh_public_key_path = "~/.ssh/id_ed25519.pub"
