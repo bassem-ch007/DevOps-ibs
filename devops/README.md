@@ -38,9 +38,9 @@ devops/
 - **Nagios:** independently checks restricted SQL aggregate monitoring views and private RabbitMQ management API; alert on stuck jobs, no automatic recovery.
 ## Workflow
 1. Ensure backend and frontend owners follow their `services/*/CORRECTIONS.md` and `frontend/CORRECTIONS.md`.
-2. Complete [Terraform spec](infrastructure/terraform/SPEC.md), then [Ansible spec](infrastructure/ansible/SPEC.md); test VM resource fit before applying.
+2. Complete [Terraform spec](infra/terraform/SPEC.md), then [Ansible spec](infra/ansible/SPEC.md); test VM resource fit before applying.
 3. Complete [Compose corrections](deployment/CORRECTIONS.md), including fresh-volume PostgreSQL SQL initialization **without automatic migrations** and separate health readiness.
-4. Complete [Jenkins delivery](deployment/CICD.md), [Nagios monitoring](infrastructure/monitoring/SPEC.md).
+4. Complete [Jenkins delivery](deployment/CICD.md), [Nagios monitoring](infra/monitoring/SPEC.md).
 5. Execute [manual acceptance](deployment/ACCEPTANCE.md) and log actual results before declaring release.
 ## Constraints
 The original academic brief asks for Vagrant and a containerized frontend. Terraform replaces Vagrant by approved project choice but academic instructor approval is still **unconfirmed**. The frontend must deliver a Docker image or have a confirmed exception.
