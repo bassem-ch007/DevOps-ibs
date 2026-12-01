@@ -14,6 +14,8 @@
 | [Ansible](devops/infra/ansible/SPEC.md) | Guest config, Docker and Vault | [Corrections](devops/infra/ansible/CORRECTIONS.md) |
 | [Nagios](devops/infra/monitoring/SPEC.md) | Read-only monitoring, alerts | [Corrections](devops/infra/monitoring/CORRECTIONS.md) |
 
+**Repository change audit:** [DevOps structure and code-preservation report](devops/REPOSITORY_AUDIT.md).
+
 **CI/CD:** [Jenkins and Docker Hub](devops/deployment/CICD.md) · **Manual acceptance:** [Deployment tests](devops/deployment/ACCEPTANCE.md) · **Wire contracts:** [Shared contracts](devops/deployment/EVENT_CONTRACT.md).
 
 ## Quick technical summary
