@@ -40,6 +40,8 @@ Thumbs.db
 htmlcov/
 
 # Terraform
+*.tfvars
+*.tfvars.json
 .terraform/
 *.tfstate
 *.tfstate.*
