@@ -7,7 +7,7 @@ Terraform manages only Proxmox Ubuntu VM lifecycle from independent admin enviro
 2. Run each application service's **unit tests** (mandatory; fail-fast). Preserve existing authentication regressions, transcriber/renderer tests; frontend test gate not agreed but may be documented once implemented.
 3. **Build all three Dockerfiles** using their real paths (`services/gateway/Dockerfile`, `services/transcriber/transcript_service/Dockerfile`, `services/renderer/Dockerfile`); failed build blocks release.
 4. Push to Docker Hub only if unit tests/builds pass; images `devops-ibs-gateway`, `devops-ibs-transcriber`, `devops-ibs-renderer` tagged with same full Git commit SHA. Never deploy mutable latest as sole provenance.
-5. Inject approved tag into canonical deployment/compose.yaml via Ansible and deploy, using secured credentials. Smoke checks are sensible, but **full integration is manual**, not mandated as a Jenkins gate.
+5. Inject approved tag into canonical devops/deployment/compose.yaml via Ansible and deploy, using secured credentials. Smoke checks are sensible, but **full integration is manual**, not mandated as a Jenkins gate.
 6. Roll back by redeploying an earlier approved set of three SHA tags; do not auto-migrate database.
 ## Secrets
 Ansible Vault holds runtime DB, AMQP, JWT, Groq, Gmail App Password, tunnel token. Jenkins Credentials holds CI SCM, Docker Hub, SSH/Vault access; never echo secrets, store state files or plaintext .env in Git. Lock down target-generated environment files.
