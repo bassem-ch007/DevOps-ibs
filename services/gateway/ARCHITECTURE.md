@@ -43,7 +43,7 @@ Consumes `job.status`: `{event_id,event_type,job_id,stage,status,attempt,error_c
 
 Consumes `document.ready`: `{event_id,event_type,job_id,schema_version,attempt,created_at}`. The gateway retrieves email address from its DB, not from the message.
 
-Examples: [shared/contracts/examples](../../shared/contracts/examples/README.md). The RabbitMQ broker is not a durable job log; database status is authoritative. If SMTP fails, retry delivery without restarting Whisper/LLM. SMTP accepted does not prove final inbox delivery; retries can duplicate email after ambiguous remote acceptance.
+Examples: [devops/deployment/EVENT_CONTRACT.md](../../devops/deployment/EVENT_CONTRACT.md). The RabbitMQ broker is not a durable job log; database status is authoritative. If SMTP fails, retry delivery without restarting Whisper/LLM. SMTP accepted does not prove final inbox delivery; retries can duplicate email after ambiguous remote acceptance.
 
 ## Frontend contract
 
