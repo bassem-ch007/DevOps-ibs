@@ -1,6 +1,8 @@
 # DevOps — infrastructure, runtime deployment and delivery
 **Team ownership:** DevOps. Read the root [PRD](../PRD.md) first and this folder's specifications. No application code is housed or modified under `devops/`.
 
+**Full repository check:** [REPOSITORY_AUDIT.md](REPOSITORY_AUDIT.md) — tracked-tree verification, preserved collaborator files, remaining implementation blockers.
+
 ## Layout
 ```text
 devops/
