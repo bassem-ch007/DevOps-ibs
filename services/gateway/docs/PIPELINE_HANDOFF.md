@@ -71,3 +71,19 @@ Use the existing authentication handoff at `docs/AUTHENTICATION_HANDOFF.md` for 
 The implementation is supplied as a branch integration, **not a claim of passing real-service end-to-end tests**. Before merging into main, run Alembic against PostgreSQL, an actual RabbitMQ broker, and an SMTP test server. Confirm duplicate/out-of-order messages, broker shutdown during upload, worker restarts, q.delivery retry, SMTP timeout, and CSRF/ownership protections. The audio signature check is deliberately lightweight; successful decoding must be confirmed by Transcriber, with an appropriate failed status for corrupt audio. Set a sensible audio retention/cleanup policy and a private aggregate monitoring endpoint for Nagios. Tune DLQ retry behavior for production and verify environment configuration with DevOps. Keep the user/session security implementation intact.
 
 **Responsibility split:** Sofien owns Gateway internals and DB schema, transcriber/renderer owners build their worker consumers and Groq integrations, DevOps owns Terraform/Ansible/Compose/Jenkins/Nagios and Cloudflare Tunnel, frontend owns browser UI. Coordinate shared event or API changes with the other branches by PR.
+
+## Actual worker-branch compatibility (important, checked 2026-12-01)
+
+The current `feature/transcriber` and `feature/renderer` implementations have **not yet migrated completely to the shared render_type-only event contract**. Their Pydantic input expects `file_path`, `language`, `input_type`, `output_type` and the transcriber emits `transcript.ready` using these fields. The renderer currently supports output policies `summary`, `key_points`, `revision_questions`, rather than course/discussion directly.
+
+To avoid breaking those worker branches, Gateway's `audio.ready` includes **both** the official `render_type`/`audio_filename` fields and compatibility fields:
+- `course` maps temporarily to `input_type=lecture`, `output_type=summary`
+- `discussion` maps temporarily to `input_type=meeting`, `output_type=key_points`
+- `file_path=gateway/<job_uuid>/source.<ext>`, relative to the one shared workspace
+- optional multipart `language` is supported, defaulting to `en`; UI should send it explicitly. The workers currently use that one language for both transcription and rendered output.
+
+RabbitMQ queue declarations now match the worker branches: durable quorum queues, `x-delivery-limit=2`, DIRECT dead-letter exchange `pipeline.dlx`, DLQ per queue with routing key equal to the DLQ name. **Do not change these queue arguments unilaterally**, otherwise RabbitMQ rejects existing queues with PRECONDITION_FAILED. MAX_ATTEMPTS must remain 3 throughout the team.
+
+**Remaining essential integration gap:** The current Transcriber branch does not publish `job.status` STARTED, SUCCEEDED, RETRY_PENDING or FAILED, although Gateway supports consuming these statuses. Consequently the frontend's detailed TRANSCRIBING progress and transcription-specific failure status are **not yet end-to-end functional**. The Transcriber owner must implement those publications without DB access. This was deliberately not changed on Sofien's branch because it belongs to another collaborator.
+
+This temporary compatibility mapping is a bridge, not authorization to change the accepted external render_type contract; resolve the policy mapping as a team before merging to main. No other contributor's branch was modified.

@@ -40,9 +40,12 @@ async def post_job(
     audio: Annotated[UploadFile, File()],
     render_type: Annotated[str, Form()],
     user: Annotated[User, Depends(get_current_user)],
+    language: Annotated[str, Form()] = "en",
 ):
     if render_type not in TYPES:
         raise HTTPException(422, "Unsupported render type")
+    if language not in {"en", "fr", "ar", "es", "de"}:
+        raise HTTPException(422, "Unsupported audio language")
     ext = Path(audio.filename or "").suffix.lower()
     if ext not in FORMATS:
         raise HTTPException(422, "Unsupported audio format")
@@ -71,6 +74,12 @@ async def post_job(
             "event_id": str(event_id), "event_type": "audio.ready", "job_id": str(job_id),
             "schema_version": 1, "attempt": 1, "created_at": datetime.now(UTC).isoformat(),
             "render_type": render_type, "audio_filename": final.name,
+            # Compatibility with currently implemented workers. They require a
+            # relative file_path and older input_type/output_type fields.
+            "file_path": f"gateway/{job_id}/{final.name}",
+            "language": language,
+            "input_type": "lecture" if render_type == "course" else "meeting",
+            "output_type": "summary" if render_type == "course" else "key_points",
         }
         db.add(job)
         db.add(OutboxEvent(event_id=event_id, job_id=job_id, payload=event))

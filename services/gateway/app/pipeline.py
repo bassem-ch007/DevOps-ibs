@@ -55,17 +55,18 @@ class GatewayPipeline:
             try:
                 url = self.app.state.settings.rabbitmq_url.get_secret_value()
                 self.connection = await aio_pika.connect_robust(url, timeout=5)
-                channel = await self.connection.channel(publisher_confirms=True)
+                channel = await self.connection.channel(publisher_confirms=True, on_return_raises=True)
                 await channel.set_qos(prefetch_count=2)
                 exchange = await channel.declare_exchange("pipeline.events", ExchangeType.TOPIC, durable=True)
-                dead_exchange = await channel.declare_exchange("pipeline.dead", ExchangeType.TOPIC, durable=True)
+                dead_exchange = await channel.declare_exchange("pipeline.dlx", ExchangeType.DIRECT, durable=True)
                 for routing, name in ROUTES.items():
                     queue = await channel.declare_queue(
-                        name, durable=True, arguments={"x-dead-letter-exchange": "pipeline.dead"}
+                        name, durable=True, arguments={"x-queue-type": "quorum", "x-delivery-limit": 2,
+                        "x-dead-letter-exchange": "pipeline.dlx", "x-dead-letter-routing-key": name + ".dlq"}
                     )
                     await queue.bind(exchange, routing_key=routing)
-                    dlq = await channel.declare_queue(name + ".dlq", durable=True)
-                    await dlq.bind(dead_exchange, routing_key=routing)
+                    dlq = await channel.declare_queue(name + ".dlq", durable=True, arguments={"x-queue-type": "quorum"})
+                    await dlq.bind(dead_exchange, routing_key=name + ".dlq")
                     if routing == "job.status":
                         await queue.consume(lambda m, e=exchange: self.receive(m, "job.status", e))
                     if routing == "document.ready":
