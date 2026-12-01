@@ -5,10 +5,12 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Uuid,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -34,6 +36,13 @@ class Job(Base):
             "email_status IN ('PENDING', 'SENDING', 'SENT', 'FAILED')",
             name="email_status_allowed",
         ),
+        CheckConstraint("email_attempts >= 0", name="email_attempts_nonnegative"),
+        Index("ix_jobs_status_stage", "status", "stage"),
+        Index("ix_jobs_email_status", "email_status"),
+        Index("ix_jobs_owner_created", "user_id", "created_at"),
+        Index("ix_jobs_processing_started", "stage_started_at", postgresql_where=text("status = 'PROCESSING'")),
+        Index("ix_jobs_email_retry", "next_email_retry_at", postgresql_where=text("status = 'SUCCEEDED' AND email_status = 'PENDING'")),
+
     )
 
     id: Mapped[UUID] = mapped_column(

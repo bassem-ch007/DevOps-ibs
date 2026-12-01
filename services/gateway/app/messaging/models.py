@@ -8,8 +8,10 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    UniqueConstraint,
     Uuid,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -33,6 +35,9 @@ class OutboxEvent(Base):
             "published_at",
             "next_attempt_at",
         ),
+        UniqueConstraint("job_id", "event_type", name="uq_outbox_job_event"),
+        Index("ix_outbox_due", "next_attempt_at", "created_at", postgresql_where=text("published_at IS NULL")),
+
     )
 
     event_id: Mapped[UUID] = mapped_column(

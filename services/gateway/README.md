@@ -1,21 +1,27 @@
 # Gateway (FastAPI)
 
-**Working branch:** `feature/backend` (Gateway implementation). The only public backend.
+**Branch:** `feature/backend`. Gateway is the only public backend and the only application service with PostgreSQL credentials.
 
-Roles: login/session JWT cookie, user ownership, audio upload validation and staging, job state API, RabbitMQ `audio.ready` publisher, `document.ready` consumer, SMTP attachment delivery, cleanup. Gateway is **one app container**, including supervised background work. Implement reconnect and avoid blocking FastAPI event loop.
+**Start here:** [GATEWAY_IMPLEMENTATION.md](GATEWAY_IMPLEMENTATION.md) — complete stand-alone architecture, exact ORM and index design, APIs, RabbitMQ topology, SMTP recovery, security constraints, implementation steps and test requirements. No Notion access needed.
 
-Compose expects `uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1` and `GET /health/ready`. Coordinate with DevOps before changing the image's entrypoint. Write audio under `/workspace/gateway/<job_uuid>/`, read Markdown from `/workspace/renderer/<job_uuid>/`.
+**Preserve Sofien's authentication:** `app/auth/`, `app/api/routes/auth.py`, `app/middleware/`, `users`/`sessions`, existing migrations and tests. The [auth handoff](docs/AUTHENTICATION_HANDOFF.md) documents current security behavior.
 
-See `deployment/README.md` and `shared/contracts/README.md`. No file download endpoint.
+**Runtime:** one `gateway` container with FastAPI + outbox publisher + RabbitMQ status/delivery consumers + SMTP retry supervisor. `POST /jobs` creates one job + outbox event transaction; `GET /jobs/{id}` returns owner-only processing and email status. No Markdown download or preview.
 
-## Implementation
+**Database:** `users`, `sessions`, `jobs`, `outbox_events`, `processed_events`. No historical `job_events` table. New job/outbox indexes are added by append-only migration `3c6f7b4d2a11`. Never re-create historical migration revisions.
 
-The existing Sofien authentication code and tests are preserved. The upload/status API, durable outbox publisher, RabbitMQ consumers and SMTP recovery live in `app/api/routes/jobs.py`, `app/jobs/service.py` and `app/pipeline.py`.
+**Health/monitoring:** `/health/live`, `/health/ready`, and private `python -m app.monitoring` inside Gateway for Nagios statistics.
 
-**Start here:** [docs/PIPELINE_HANDOFF.md](docs/PIPELINE_HANDOFF.md) — full contract, run commands and verification requirements; no Notion access needed.
+**Run locally (after configuring PostgreSQL, RabbitMQ and test SMTP):**
 
-Image: build from `services/gateway/Dockerfile` with context `services/gateway`. Apply migrations first (from an environment containing Alembic), then start the single-worker Gateway. Do not expose the broker or database publicly.
+```bash
+cd services/gateway
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -e '.[dev]'
+alembic upgrade head
+pytest -q
+ruff check app tests
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
+```
 
-**Nagios:** `docker compose exec -T gateway python -m app.monitoring` returns aggregate PostgreSQL counters (including outbox backlog), without exposing a public monitoring endpoint. RabbitMQ metrics and service logs are separate. Restrict access to Docker daemon and monitoring credentials.
-
-**Release gate:** new pipeline code still needs real PostgreSQL/RabbitMQ/SMTP integration testing; passing authentication tests alone is not enough.
+**Integration warning:** the current Transcriber branch still lacks `job.status` publication; worker event field conventions differ from the older shared README. The full specification documents the temporary compatibility mapping and ownership. Do not claim integration is complete before testing against the actual worker branches.
