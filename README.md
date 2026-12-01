@@ -1,63 +1,31 @@
-# DevOps-ibs
+# DevOps-ibs — audio transcription, Markdown generation and Gmail delivery
 
-Audio-to-Markdown application with **SMTP-only delivery**, developed by three collaborators. This repository is a **shared monorepo**: `main` holds the common structure and integration contracts, while `feature/backend`, `frontend`, and `devops` are working branches.
+**Current state:** the architectural requirements are approved; implementation integration, frontend and DevOps deployment are still being completed. Start at [PRD.md](PRD.md) for the product and system contract. **Each team's detailed requirements are next to its implementation.** Do not implement from superseded older Notion drafts or historical README examples.
 
-## How it works
+## Team working locations
+| Working area | Description / contract | Code corrections |
+|---|---|---|
+| [Gateway](services/gateway/SERVICE_SPEC.md) | Auth, upload, jobs, outbox, RabbitMQ consumers, Gmail and cleanup | [Corrections](services/gateway/CORRECTIONS.md) |
+| [Transcriber](services/transcriber/SERVICE_SPEC.md) | English Groq Whisper, audio.ready → transcript.ready | [Corrections](services/transcriber/CORRECTIONS.md) |
+| [Renderer](services/renderer/SERVICE_SPEC.md) | Groq text LLM, transcript.ready → document.ready | [Corrections](services/renderer/CORRECTIONS.md) |
+| [Frontend](frontend/SERVICE_SPEC.md) | Cookie login, upload, job+email status | [Corrections](frontend/CORRECTIONS.md) |
+| [Deployment](deployment/SYSTEM_SPEC.md) | Single Compose, PostgreSQL, RabbitMQ, SMTP/Cloudflare, shared file volume | [Corrections](deployment/CORRECTIONS.md) |
+| [Terraform](infrastructure/terraform/SPEC.md) | Proxmox Ubuntu VM provisioning | [Corrections](infrastructure/terraform/CORRECTIONS.md) |
+| [Ansible](infrastructure/ansible/SPEC.md) | Guest config, Docker and Vault | [Corrections](infrastructure/ansible/CORRECTIONS.md) |
+| [Nagios](infrastructure/monitoring/SPEC.md) | Read-only monitoring, alerts | [Corrections](infrastructure/monitoring/CORRECTIONS.md) |
 
-A user authenticates with email/password, uploads an existing audio file and selects a render type. The **gateway** validates and stages audio, RabbitMQ dispatches `audio.ready` to the **transcriber** (Groq Whisper), which produces `transcript.ready` for the **renderer** (Groq text LLM). The renderer writes Markdown and sends `document.ready`; the **gateway** emails the Markdown attachment to the user's registered address via an SMTP provider. The frontend displays job and email-delivery status **only**; no Markdown preview or download endpoint.
+**CI/CD:** [Jenkins and Docker Hub](deployment/CICD.md) · **Manual acceptance:** [Deployment tests](deployment/ACCEPTANCE.md) · **Wire contracts:** [Shared contracts](shared/contracts/README.md).
 
-## Project structure
+## Quick technical summary
+1. Frontend on `app.lithoapp.online` authenticates with Gateway `api.lithoapp.online` (JWT Secure HttpOnly cookie), submits a single English .mp3/.wav/.m4a/.flac file ≤24,000,000 bytes, chooses course or discussion; Gateway responds 202 and maintains job status.
+2. Gateway transactionally stores job+outbox in PostgreSQL then sends `audio.ready` to RabbitMQ. Transcriber writes `transcript.txt`; Renderer writes `result.md`, using one shared Docker volume and schema-v1 events.
+3. Gateway internal worker tracks `job.status` and `document.ready`, sends Gmail SMTP attachment, records provider acceptance and then cleans job files. No preview/download. Database rows kept. Three processing attempts, durable quorum queues and four DLQs, at-least-once and terminal protections.
+4. Exactly three application Python containers, plus PostgreSQL, RabbitMQ and optional Cloudflare Tunnel. Canonical [deployment/compose.yaml](deployment/compose.yaml); `services/docker-compose.yaml` is retired and should not be used.
+5. DevOps: Terraform Proxmox VM, Ansible Vault, Jenkins unit tests/build→Docker Hub immutable SHA images→Ansible deploy, Nagios. Manual end-to-end and resilience tests are required before signoff.
 
-```text
-DevOps-ibs/
-├── frontend/                     # Cloudflare Workers-hosted web UI (frontend team)
-├── services/
-│   ├── gateway/                  # FastAPI: IAM, upload, jobs, RabbitMQ + SMTP
-│   ├── transcriber/              # Python consumer: audio -> transcript
-│   └── renderer/                 # Python consumer: transcript -> Markdown
-├── shared/
-│   └── contracts/                # API/event schemas agreed between teams
-├── deployment/
-│   ├── compose.yaml              # 3 application containers + infrastructure
-│   ├── .env.example              # Sample variables, never actual secrets
-│   └── README.md                 # Compose operations & integration contract
-├── infrastructure/
-│   ├── terraform/                # Proxmox Ubuntu VM provisioning
-│   ├── ansible/                  # Guest configuration, Vault, Jenkins, Nagios
-│   └── monitoring/               # Nagios definitions/config
-├── docs/
-│   ├── architecture/             # Runtime and event diagrams
-│   └── api/                      # HTTP + event contract documentation
-├── .github/
-│   └── pull_request_template.md
-├── .gitignore
-└── README.md
-```
+## Collaboration
+Use feature branches (`feature/backend`, `frontend`, `devops`) and PRs to main; preserve work from other collaborators, especially existing authentication and renderer/transcriber implementations. Service owners coordinate any change to shared/contracts or deployment. Secrets, tfstate and env credentials never belong in Git.
 
-Some infrastructure and frontend folders still contain placeholder README files; Gateway and workers contain Python source, Dockerfiles and tests. Shared contracts and merged code take precedence over old planning text.
+**Academic deviation:** Vagrant is named by the original assignment but Q30 selects Terraform; instructor approval or supplemental Vagrant evidence is still needed. A frontend Docker image is also academically required; the current Cloudflare-hosted frontend-only plan is not automatically sufficient.
 
-## Branches / ownership
-
-| Branch | Primary work | Scope |
-| --- | --- | --- |
-| `main` | Team integration baseline | Approved shared layout and merged releases |
-| `feature/backend` | Backend collaborator(s) | `services/`, `shared/contracts/`, backend tests and Dockerfiles |
-| `frontend` | Frontend collaborator(s) | `frontend/`, API client, UI and Workers configuration |
-| `devops` | DevOps collaborator(s) | `deployment/`, `infrastructure/`, CI/CD, networking and monitoring |
-
-**Workflow:** commit to your feature branch, fetch and merge/rebase `main` regularly, open a pull request into `main` for review. Do not force-push shared branches, overwrite other people's changes or commit credentials. Any shared contract or Compose change must be communicated before merging. Deployments should only run from reviewed `main` changes.
-
-## Operations and handoff
-
-- **Three app containers:** `gateway`, `transcriber`, `renderer`; `postgres`, `rabbitmq` and optional `cloudflared` are infrastructure services.
-- **Exactly one shared application volume:** `pipeline_work`, mounted by the three app containers as `/workspace`. Each writes its own directory: `/workspace/gateway`, `/workspace/transcriber`, `/workspace/renderer`.
-- **Only the gateway connects to PostgreSQL.** Transcriber and renderer report progress through RabbitMQ `job.status` events, and PostgreSQL/RabbitMQ retain separate internal state volumes.
-- **Cloudflare Workers** serves frontend; **Cloudflare Tunnel** reaches the gateway; **Tailscale** is private administration.
-- **Terraform** provisions one Ubuntu VM on Proxmox; **Ansible/Vault** configures it; **Jenkins** builds/tests/pushes to Docker Hub/deploys; **Compose** runs the app; **Nagios** monitors it. Replacing the academic brief's Vagrant requirement with Terraform still needs instructor approval.
-- The `deployment/README.md` defines service dependencies and Compose settings; `shared/contracts/` defines event payloads and status reporting. The Gateway, Transcriber and Renderer implementations are merged, but deployment and end-to-end verification are still outstanding. DevOps automation and the frontend remain largely unimplemented.
-
-**Start with:** [Full system architecture](SYSTEM_ARCHITECTURE.md) and [repository integration audit](INTEGRATION_AUDIT.md). The audit is the prioritized list of mismatches, unverified features and upcoming DevOps work.
-
-**Canonical Compose:** `deployment/compose.yaml`. The incomplete `services/docker-compose.yaml` is a non-production developer draft; do not deploy with it.
-
-**Notion PRD (historical, may be outdated):** https://app.notion.com/p/42850d342a3c8078bdcdcd9bb77efa23 — consult team decisions and resolve conflicting versions before implementation. Do not assume publication of this skeleton means the app works.
+**Notion:** [Approved PRD](https://app.notion.com/p/42950d342a3c817fa3cfc22576debb6c). **Status:** documentation does not prove that code is already fixed or E2E validated.
