@@ -6,6 +6,6 @@ The Gateway is the sole public FastAPI backend and only **business application**
 
 **Code paths:** `app/api/routes/jobs.py` upload/GET job; `app/jobs/service.py` state; `app/pipeline.py` AMQP outbox/status and Gmail; `app/config.py` settings; `app/api/routes/auth.py` existing IAM.
 
-**Runtime:** `uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1`. Local unit tests with project dev dependencies (`pytest -q`). Database schema initialization on a fresh deployment is owned by PostgreSQL container init SQL under [deployment](../../deployment/SYSTEM_SPEC.md), not an automatic Gateway Alembic job.
+**Runtime:** `uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1`. Local unit tests with project dev dependencies (`pytest -q`). Database schema initialization on a fresh deployment is owned by PostgreSQL container init SQL under [deployment](../../devops/deployment/SYSTEM_SPEC.md), not an automatic Gateway Alembic job.
 
 **Attention:** existing code still permits eight formats/25MiB/five language codes, has insufficient ordering protection and lacks approved post-SENT cleanup. Do not claim those items fixed until [CORRECTIONS.md](CORRECTIONS.md) tests pass.
