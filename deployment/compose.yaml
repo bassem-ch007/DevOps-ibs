@@ -1,0 +1,153 @@
+name: devops-ibs
+
+x-app-base: &app-base
+  restart: unless-stopped
+  init: true
+  networks: [backend]
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options: { max-size: "5m", max-file: "2" }
+
+x-app-env: &app-env
+  DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+  RABBITMQ_URL: ${RABBITMQ_URL:?Set RABBITMQ_URL}
+  WORKSPACE_DIR: /workspace
+  PYTHONUNBUFFERED: "1"
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+    security_opt: [no-new-privileges:true]
+    logging: { driver: json-file, options: { max-size: "5m", max-file: "2" } }
+
+  rabbitmq:
+    image: rabbitmq:4-alpine
+    hostname: rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?Set RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST:-devops_ibs}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+    security_opt: [no-new-privileges:true]
+    logging: { driver: json-file, options: { max-size: "5m", max-file: "2" } }
+
+  gateway-api:
+    <<: *app-base
+    image: ${DOCKERHUB_NAMESPACE:?Set DOCKERHUB_NAMESPACE}/devops-ibs-gateway:${IMAGE_TAG:?Set IMAGE_TAG}
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *app-env
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY}
+      JWT_ALGORITHM: HS256
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://app.lithoapp.online}
+    volumes:
+      - pipeline_work:/workspace
+    networks: [edge, backend]
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    expose: ["8000"]
+    # Application team must implement /health/ready. No public host port is published.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  gateway-delivery:
+    <<: *app-base
+    image: ${DOCKERHUB_NAMESPACE:?Set DOCKERHUB_NAMESPACE}/devops-ibs-gateway:${IMAGE_TAG:?Set IMAGE_TAG}
+    command: ["python", "-m", "app.delivery"]
+    environment:
+      <<: *app-env
+      SMTP_HOST: ${SMTP_HOST:?Set SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:?Set SMTP_USERNAME}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:?Set SMTP_PASSWORD}
+      SMTP_FROM_ADDRESS: ${SMTP_FROM_ADDRESS:?Set SMTP_FROM_ADDRESS}
+    volumes: [pipeline_work:/workspace]
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+
+  gateway-outbox:
+    <<: *app-base
+    image: ${DOCKERHUB_NAMESPACE:?Set DOCKERHUB_NAMESPACE}/devops-ibs-gateway:${IMAGE_TAG:?Set IMAGE_TAG}
+    command: ["python", "-m", "app.outbox"]
+    environment: *app-env
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+
+  transcriber:
+    <<: *app-base
+    image: ${DOCKERHUB_NAMESPACE:?Set DOCKERHUB_NAMESPACE}/devops-ibs-transcriber:${IMAGE_TAG:?Set IMAGE_TAG}
+    command: ["python", "-m", "app.consumer"]
+    environment:
+      <<: *app-env
+      GROQ_API_KEY: ${GROQ_API_KEY:?Set GROQ_API_KEY}
+      TRANSCRIPTION_MODEL: ${TRANSCRIPTION_MODEL:-whisper-large-v3}
+      WORKER_CONCURRENCY: "1"
+    volumes: [pipeline_work:/workspace]
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+
+  renderer:
+    <<: *app-base
+    image: ${DOCKERHUB_NAMESPACE:?Set DOCKERHUB_NAMESPACE}/devops-ibs-renderer:${IMAGE_TAG:?Set IMAGE_TAG}
+    command: ["python", "-m", "app.consumer"]
+    environment:
+      <<: *app-env
+      GROQ_API_KEY: ${GROQ_API_KEY:?Set GROQ_API_KEY}
+      RENDER_MODEL: ${RENDER_MODEL:-openai/gpt-oss-120b}
+      WORKER_CONCURRENCY: "1"
+    volumes: [pipeline_work:/workspace]
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: ["public"]
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run", "--token", "${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN}"]
+    networks: [edge]
+    depends_on:
+      gateway-api: { condition: service_healthy }
+    security_opt: [no-new-privileges:true]
+    logging: { driver: json-file, options: { max-size: "5m", max-file: "2" } }
+
+networks:
+  edge: { driver: bridge }
+  backend: { driver: bridge }
+
+volumes:
+  pipeline_work:
+  postgres_data:
+  rabbitmq_data:
