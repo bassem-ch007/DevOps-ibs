@@ -1,5 +1,5 @@
 # Ansible — implementation corrections
-At current source audit `devops/infrastructure/ansible` contains only README, no complete inventory/playbooks/roles.
+At current source audit `devops/infra/ansible` contains only README, no complete inventory/playbooks/roles.
 | ID | Work | Verification |
 |---|---|---|
 | AN-01 | Build inventory, base VM/Docker/Compose setup and idempotent roles | ansible-playbook --check and actual run |
