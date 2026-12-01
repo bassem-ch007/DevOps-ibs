@@ -16,4 +16,4 @@ Root project description requires a **containerized frontend** with Dockerfile. 
 ## Do not do
 No direct PostgreSQL, RabbitMQ, Groq, SMTP or filesystem calls; no client-defined LLM prompts; no password reset, role system, cancellation, preview/download or account administration invented to fill gaps. Auth remains backend-owned.
 ## Acceptance handoff
-Demonstrate login and existing registration, user upload correct 4 formats/24MB and both render types, 202 job status polling, Gmail SENT/FAILED, expired cookie, CSRF Origin/header, cross-account access denied and layout on mobile/desktop. External Groq/Gmail end-to-end test remains **manual** under [deployment/ACCEPTANCE.md](../deployment/ACCEPTANCE.md).
+Demonstrate login and existing registration, user upload correct 4 formats/24MB and both render types, 202 job status polling, Gmail SENT/FAILED, expired cookie, CSRF Origin/header, cross-account access denied and layout on mobile/desktop. External Groq/Gmail end-to-end test remains **manual** under [deployment/ACCEPTANCE.md](../devops/deployment/ACCEPTANCE.md).
