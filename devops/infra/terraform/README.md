@@ -13,7 +13,7 @@ Terraform provisions **one Ubuntu Server guest** via the Proxmox API on the exis
 ## Safe operator commands (after .tf implementation)
 Run on a Tailscale-connected admin machine, **not inside the VM being provisioned**:
 ```bash
-cd devops/infrastructure/terraform
+cd devops/infra/terraform
 cp terraform.tfvars.example terraform.tfvars   # edit local, ignored values
 terraform fmt -check
 terraform init
