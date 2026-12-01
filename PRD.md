@@ -33,9 +33,9 @@ RabbitMQ existing event schema version 1 and compatibility fields are **preserve
 | Renderer — `services/renderer/` | [SERVICE_SPEC](services/renderer/SERVICE_SPEC.md) | [CORRECTIONS](services/renderer/CORRECTIONS.md) |
 | Frontend — `frontend/` | [SERVICE_SPEC](frontend/SERVICE_SPEC.md) | [CORRECTIONS](frontend/CORRECTIONS.md) |
 | Compose/DevOps — `devops/deployment/` | [SYSTEM_SPEC](devops/deployment/SYSTEM_SPEC.md) | [CORRECTIONS](devops/deployment/CORRECTIONS.md) |
-| Terraform — `devops/infrastructure/terraform/` | [SPEC](devops/infrastructure/terraform/SPEC.md) | [CORRECTIONS](devops/infrastructure/terraform/CORRECTIONS.md) |
-| Ansible — `devops/infrastructure/ansible/` | [SPEC](devops/infrastructure/ansible/SPEC.md) | [CORRECTIONS](devops/infrastructure/ansible/CORRECTIONS.md) |
-| Nagios — `devops/infrastructure/monitoring/` | [SPEC](devops/infrastructure/monitoring/SPEC.md) | [CORRECTIONS](devops/infrastructure/monitoring/CORRECTIONS.md) |
+| Terraform — `devops/infra/terraform/` | [SPEC](devops/infra/terraform/SPEC.md) | [CORRECTIONS](devops/infra/terraform/CORRECTIONS.md) |
+| Ansible — `devops/infra/ansible/` | [SPEC](devops/infra/ansible/SPEC.md) | [CORRECTIONS](devops/infra/ansible/CORRECTIONS.md) |
+| Nagios — `devops/infra/monitoring/` | [SPEC](devops/infra/monitoring/SPEC.md) | [CORRECTIONS](devops/infra/monitoring/CORRECTIONS.md) |
 | Jenkins / Docker Hub | [CICD](devops/deployment/CICD.md) | [Deployment corrections](devops/deployment/CORRECTIONS.md) |
 | Cross-system evidence | [Manual acceptance plan](devops/deployment/ACCEPTANCE.md) | [Shared wire contract](devops/deployment/EVENT_CONTRACT.md) |
 
