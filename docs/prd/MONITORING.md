@@ -1,0 +1,9 @@
+# Nagios monitoring and failure operations
+## Approved standalone monitoring
+Nagios runs independently of the Gateway monitoring module. PostgreSQL direct read-only monitoring connection as role `nagios_monitor` limited to aggregate-only views for status/stage distribution, stuck jobs, outbox pending/oldest age, SMTP failures and retry counts; no SELECT on raw user/job tables, no writes. RabbitMQ management API needs separate read-only user and private endpoint, inspect main queues and four DLQs. Gateway HTTP /health endpoints for liveness/readiness only; workers monitored through Docker health/restart/queue behavior. Do not stop existing Gateway monitoring until Nagios equivalents are tested.
+## Alerts / operations
+Host VM disk/RAM/CPU, Docker process states, PostgreSQL and RabbitMQ availability, DLQ accumulation, old unpublished outbox rows, jobs stuck above operator-set threshold, SMTP failures, external tunnel availability if enabled. Nagios alerts humans; **no automatic stale-job restarts or marking FAILED** (Q18). Check age/threshold values are configurable, not already approved numerically.
+## Important current mismatch
+Canonical compose currently uses `rabbitmq:4-alpine`, not management-enabled image, and monitoring directory lacks deployed Nagios config. Management plugin/user private access must be added without exposing the UI or credentials publicly. PostgreSQL aggregate views/role not present in audited schema; since Q07 allows five *tables*, views can be added without a sixth application table, but their SQL implementation must be reviewed.
+## Verification
+Manually induce broker outage/queue backlog, stuck job, DLQ entry, SMTP failure, outbox age and service down; collect Nagios states, alerts, timestamps and recovery. No alert can be called verified from source code alone.
