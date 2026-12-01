@@ -18,4 +18,4 @@ flowchart LR
   R --- V
 ```
 
-Three application services: gateway, transcriber, renderer. Infrastructure: PostgreSQL, RabbitMQ, Cloudflare Tunnel. Only status travels back to browser. Detailed Compose wiring: `deployment/README.md`.
+Three application services: gateway, transcriber, renderer. Infrastructure: PostgreSQL, RabbitMQ, Cloudflare Tunnel. Only status travels back to browser. Detailed Compose wiring: `devops/deployment/README.md`.
