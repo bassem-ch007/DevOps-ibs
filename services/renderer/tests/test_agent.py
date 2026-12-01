@@ -30,26 +30,31 @@ def call(name, args, call_id):
 
 
 QUESTIONS = [{"question": f"Q{i}?", "answer": f"A{i}"} for i in range(5)]
-CLASSIFY_LECTURE = call("classify_content", {"content_type": "lecture", "matches_expected": True}, "c1")
+SECTIONS = [
+    {"heading": "Light", "points": ["Leaves absorb light"]},
+    {"heading": "Sugar", "points": ["Glucose is made"]},
+]
+CLASSIFY_COURSE = call("classify_content", {"content_type": "course", "matches_expected": True}, "c1")
 
 
 def save(call_id="s1", **overrides):
-    return call("save_document", {"title": "Photosynthesis", "summary": "How plants make sugar.", **overrides}, call_id)
+    fields = {"title": "Photosynthesis", "summary": "How plants make sugar.", "sections": SECTIONS, **overrides}
+    return call("save_document", fields, call_id)
 
 
-async def render(model, output_type="revision_questions", input_type="lecture", language="en", max_steps=12):
+async def render(model, render_type="course", max_steps=12):
     agent = RenderAgent(model, max_steps=max_steps)
-    return await agent.render("Plants turn light into sugar.", get_policy(output_type), input_type, language)
+    return await agent.render("Plants turn light into sugar.", get_policy(render_type))
 
 
 async def test_agent_classifies_then_saves_a_valid_document():
-    model = scripted(CLASSIFY_LECTURE, save(questions=QUESTIONS), AIMessage(content="DONE"))
+    model = scripted(CLASSIFY_COURSE, save(questions=QUESTIONS), AIMessage(content="DONE"))
 
     result = await render(model)
 
     assert result.document.title == "Photosynthesis"
     assert len(result.document.questions) == 5
-    assert result.detected_type == "lecture"
+    assert result.detected_type == "course"
     assert result.note is None
     assert result.save_attempts == 1
     assert result.markdown.startswith("# Photosynthesis\n")
@@ -58,7 +63,7 @@ async def test_agent_classifies_then_saves_a_valid_document():
 
 async def test_incomplete_document_is_sent_back_and_the_agent_fixes_it():
     model = scripted(
-        CLASSIFY_LECTURE,
+        CLASSIFY_COURSE,
         save("s1", questions=QUESTIONS[:2]),  # only 2 of the 5 required questions
         save("s2", questions=QUESTIONS),
         AIMessage(content="DONE"),
@@ -74,7 +79,7 @@ async def test_incomplete_document_is_sent_back_and_the_agent_fixes_it():
 
 async def test_invalid_arguments_are_sent_back_and_the_agent_fixes_them():
     model = scripted(
-        CLASSIFY_LECTURE,
+        CLASSIFY_COURSE,
         save("s1", title="", questions=QUESTIONS),  # empty title breaks the schema
         save("s2", questions=QUESTIONS),
         AIMessage(content="DONE"),
@@ -90,20 +95,20 @@ async def test_invalid_arguments_are_sent_back_and_the_agent_fixes_them():
 async def test_mismatch_note_is_added_to_the_markdown():
     classify = call(
         "classify_content",
-        {"content_type": "meeting", "matches_expected": False, "note": "Ce contenu ressemble à une réunion."},
+        {"content_type": "discussion", "matches_expected": False, "note": "This looks like a discussion."},
         "c1",
     )
     model = scripted(classify, save(questions=QUESTIONS), AIMessage(content="DONE"))
 
-    result = await render(model, language="fr")
+    result = await render(model)
 
-    assert result.detected_type == "meeting"
-    assert result.note == "Ce contenu ressemble à une réunion."
-    assert "> **Remarque:** Ce contenu ressemble à une réunion." in result.markdown
+    assert result.detected_type == "discussion"
+    assert result.note == "This looks like a discussion."
+    assert "> **Note:** This looks like a discussion." in result.markdown
 
 
 async def test_agent_that_never_saves_fails():
-    model = scripted(CLASSIFY_LECTURE, AIMessage(content="I am done."))
+    model = scripted(CLASSIFY_COURSE, AIMessage(content="I am done."))
 
     with pytest.raises(AgentFailedError, match="without saving"):
         await render(model)
@@ -118,12 +123,12 @@ async def test_agent_stuck_in_a_loop_is_stopped_by_the_step_limit():
 
 
 async def test_the_system_prompt_comes_from_the_policy():
-    model = scripted(CLASSIFY_LECTURE, save(questions=QUESTIONS), AIMessage(content="DONE"))
+    model = scripted(CLASSIFY_COURSE, save(questions=QUESTIONS), AIMessage(content="DONE"))
 
-    await render(model, input_type="lecture", language="fr")
+    await render(model)
 
     system, user = model.seen[0][0], model.seen[0][1]
-    assert "a lecture or course" in system.content and "French" in system.content
+    assert "a course or lecture" in system.content and "in English" in system.content
     assert "<transcript>\nPlants turn light into sugar.\n</transcript>" in user.content
 
 
@@ -133,3 +138,17 @@ def test_groq_model_is_configured_from_settings():
     assert model.temperature == 0.2
     assert model.request_timeout == 120
     assert model.max_retries == 2
+
+
+async def test_discussion_policy_needs_key_points():
+    classify = call("classify_content", {"content_type": "discussion", "matches_expected": True}, "c1")
+    model = scripted(
+        classify,
+        call("save_document", {"title": "Sync", "summary": "Weekly sync.", "key_points": ["a", "b", "c"]}, "s1"),
+        AIMessage(content="DONE"),
+    )
+
+    result = await render(model, render_type="discussion")
+
+    assert result.document.key_points == ["a", "b", "c"]
+    assert "## Key points" in result.markdown

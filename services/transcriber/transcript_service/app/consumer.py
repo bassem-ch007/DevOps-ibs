@@ -18,7 +18,7 @@ from app.rabbitmq import declare_topology
 from app.schemas import AudioReadyEvent
 from app.storage import Workspace
 from app.transcriber import GroqTranscriber
-from app.worker import PermanentJobError, TranscriptionWorker
+from app.worker import PermanentJobError, TranscriptionWorker, error_code
 
 logger = logging.getLogger("transcriber")
 
@@ -93,40 +93,43 @@ async def process_message(
     max_attempts: int = config.MAX_ATTEMPTS,
     retry_queue: str = config.TRANSCRIBE_QUEUE,
 ) -> None:
-    """Ack on success, dead-letter on permanent failure or when attempts run out.
+    """Ack on success; FAILED status + dead-letter on permanent failure or when attempts run out;
+    RETRY_PENDING status + a delayed copy with attempt + 1 otherwise.
 
-    A temporary failure re-publishes a copy with attempt + 1 to the queue after a
-    delay, then acks the original: the attempt field in the message is the retry
-    counter, because RabbitMQ 4 does not count nack/requeue towards the delivery limit.
+    The attempt field in the message is the retry counter, because RabbitMQ 4 does not
+    count nack/requeue towards the delivery limit. If a status event cannot be published,
+    the message goes back to the broker so the gateway always gets the final status.
     """
     delivery = delivery_number(message)
 
     try:
         event = AudioReadyEvent.model_validate_json(message.body)
     except ValidationError as exc:
-        logger.error("invalid audio.ready message", extra={"error_code": "invalid_message", "delivery": delivery})
+        logger.error("invalid audio.ready message", extra={"error_code": "INVALID_MESSAGE", "delivery": delivery})
         logger.debug("validation errors: %s", exc.errors(include_input=False))
-        await message.reject(requeue=False)
+        await message.reject(requeue=False)  # unsupported schema: dead-letter for inspection
         return
 
     log = {"job_id": str(event.job_id), "attempt": event.attempt, "delivery": delivery}
     try:
         await worker.handle(event)
-    except PermanentJobError as exc:
-        logger.warning("sent to dead-letter queue", extra={**log, "stage": "failed", "error_code": exc.code})
-        await message.reject(requeue=False)
-        return
     except Exception as exc:
-        error_code = type(exc).__name__
-        if event.attempt >= max_attempts:
-            logger.warning(
-                "attempts exhausted, sent to dead-letter queue",
-                extra={**log, "stage": "failed", "error_code": error_code},
-            )
+        code = error_code(exc)
+        final = isinstance(exc, PermanentJobError) or event.attempt >= max_attempts
+        try:
+            await worker.publish_status(event, "FAILED" if final else "RETRY_PENDING", code)
+        except Exception:
+            logger.error("status publish failed, requeueing", extra={**log, "stage": "status"})
+            await message.nack(requeue=True)
+            return
+
+        if final:
+            reason = "sent to dead-letter queue" if isinstance(exc, PermanentJobError) else "attempts exhausted"
+            logger.warning(reason, extra={**log, "stage": "failed", "error_code": code})
             await message.reject(requeue=False)
             return
 
-        logger.warning("temporary failure, will retry", extra={**log, "stage": "retry", "error_code": error_code})
+        logger.warning("temporary failure, will retry", extra={**log, "stage": "retry", "error_code": code})
         await asyncio.sleep(retry_delay_seconds * event.attempt)
         try:
             await retrier.publish(retry_queue, event.model_copy(update={"attempt": event.attempt + 1}))
@@ -199,9 +202,11 @@ async def run(stop: asyncio.Event) -> None:
 
         worker = TranscriptionWorker(
             GroqTranscriber(config.GROQ_API_KEY, config.TRANSCRIPTION_MODEL, config.MAX_FILE_MB),
-            Workspace(config.WORKSPACE_DIR, config.TRANSCRIPTS_DIR),
+            Workspace(config.WORKSPACE_DIR, config.AUDIO_DIR, config.TRANSCRIPTS_DIR),
             RabbitPublisher(exchange),
+            language=config.TRANSCRIPTION_LANGUAGE,
             next_routing_key=config.NEXT_ROUTING_KEY,
+            status_routing_key=config.STATUS_ROUTING_KEY,
         )
         # Retries go straight to q.transcribe through the default exchange, not to other subscribers.
         retrier = RabbitPublisher(channel.default_exchange)

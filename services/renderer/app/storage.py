@@ -5,6 +5,7 @@ from uuid import UUID
 
 DOCUMENT_FILE_MODE = 0o644  # owner read/write, everyone else read (the gateway reads it)
 DOCUMENT_NAME = "result.md"
+TRANSCRIPT_NAME = "transcript.txt"
 
 
 class UnsafePathError(ValueError):
@@ -12,7 +13,7 @@ class UnsafePathError(ValueError):
 
 
 class TranscriptNotFoundError(FileNotFoundError):
-    """The transcript named in the message does not exist."""
+    """The job's transcript does not exist."""
 
 
 class EmptyTranscriptError(ValueError):
@@ -24,27 +25,39 @@ class TranscriptTooLongError(ValueError):
 
 
 class Workspace:
-    """Files shared with the other services, all under one root directory."""
+    """Files shared with the other services, at the fixed per-job paths of the contract."""
 
-    def __init__(self, root: str | Path, output_dir: str = "renderer", max_transcript_chars: int = 100_000) -> None:
+    def __init__(
+        self,
+        root: str | Path,
+        output_dir: str = "renderer",
+        max_transcript_chars: int = 100_000,
+        transcripts_dir: str = "transcriber",
+    ) -> None:
         self.root = Path(root).resolve()
         self.output_dir = output_dir
+        self.transcripts_dir = transcripts_dir
         self.max_transcript_chars = max_transcript_chars
 
     def resolve(self, relative_path: str) -> Path:
-        """Absolute path for a message path; refuses anything outside the workspace (also via symlinks)."""
+        """Absolute path inside the workspace; refuses anything outside it (also via symlinks)."""
         path = (self.root / relative_path).resolve()
         if not path.is_relative_to(self.root):
             raise UnsafePathError(f"{relative_path!r} is outside the workspace")
         return path
 
-    def read_transcript(self, relative_path: str) -> str:
-        path = self.resolve(relative_path)
+    def transcript_path(self, job_id: UUID) -> str:
+        """Relative path of a job's transcript, written by the transcriber (fixed by the contract)."""
+        return f"{self.transcripts_dir}/{job_id}/{TRANSCRIPT_NAME}"
+
+    def read_transcript(self, job_id: UUID) -> str:
+        relative = self.transcript_path(job_id)
+        path = self.resolve(relative)
         if not path.is_file():
-            raise TranscriptNotFoundError(f"transcript not found: {relative_path}")
+            raise TranscriptNotFoundError(f"transcript not found: {relative}")
         text = path.read_text(encoding="utf-8").strip()
         if not text:
-            raise EmptyTranscriptError(f"transcript is empty: {relative_path}")
+            raise EmptyTranscriptError(f"transcript is empty: {relative}")
         if len(text) > self.max_transcript_chars:
             raise TranscriptTooLongError(
                 f"transcript has {len(text)} characters, over the {self.max_transcript_chars} limit"
@@ -52,7 +65,7 @@ class Workspace:
         return text
 
     def document_path(self, job_id: UUID) -> str:
-        """Relative path of a job's Markdown, as sent in document.ready."""
+        """Relative path of a job's Markdown (fixed by the contract; the gateway reads it)."""
         return f"{self.output_dir}/{job_id}/{DOCUMENT_NAME}"
 
     def document_exists(self, job_id: UUID) -> bool:

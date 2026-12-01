@@ -4,10 +4,12 @@ import logging
 import time
 from typing import Protocol
 
+import groq
+from aio_pika.exceptions import AMQPError
 from pydantic import BaseModel
 
-from app.agent import AgentResult
-from app.policies import Policy, UnknownOutputTypeError, get_policy
+from app.agent import AgentFailedError, AgentResult
+from app.policies import Policy, UnknownRenderTypeError, get_policy
 from app.schemas import DocumentReadyEvent, JobStatus, JobStatusEvent, TranscriptReadyEvent
 from app.storage import (
     EmptyTranscriptError,
@@ -31,19 +33,35 @@ class PermanentJobError(Exception):
 # Problems with the job itself. Everything else (Groq, network, broker, an agent
 # that did not finish) is temporary and retried.
 PERMANENT_ERRORS: dict[type[Exception], str] = {
-    UnknownOutputTypeError: "unknown_output_type",
-    TranscriptNotFoundError: "transcript_not_found",
-    UnsafePathError: "unsafe_path",
-    EmptyTranscriptError: "empty_transcript",
-    TranscriptTooLongError: "transcript_too_long",
+    UnknownRenderTypeError: "UNKNOWN_RENDER_TYPE",
+    TranscriptNotFoundError: "TRANSCRIPT_NOT_FOUND",
+    UnsafePathError: "UNSAFE_PATH",
+    EmptyTranscriptError: "EMPTY_TRANSCRIPT",
+    TranscriptTooLongError: "TRANSCRIPT_TOO_LONG",
 }
+
+# Short codes for temporary errors, checked in order (most specific first).
+TEMPORARY_ERRORS: list[tuple[type[BaseException], str]] = [
+    (AgentFailedError, "AGENT_FAILED"),
+    (groq.APITimeoutError, "LLM_TIMEOUT"),
+    (TimeoutError, "LLM_TIMEOUT"),
+    (groq.RateLimitError, "LLM_RATE_LIMIT"),
+    (groq.AuthenticationError, "LLM_AUTH"),
+    (groq.PermissionDeniedError, "LLM_AUTH"),
+    (groq.APIConnectionError, "LLM_UNAVAILABLE"),
+    (groq.InternalServerError, "LLM_UNAVAILABLE"),
+    (groq.APIError, "LLM_ERROR"),
+    (AMQPError, "BROKER_ERROR"),
+    (ConnectionError, "BROKER_ERROR"),
+    (OSError, "STORAGE_ERROR"),
+]
 
 
 def error_code(exc: BaseException) -> str:
-    """Short, bounded code for logs and job.status (never the full message)."""
+    """Short, safe code for logs and job.status (never the error message itself)."""
     if isinstance(exc, PermanentJobError):
         return exc.code
-    return type(exc).__name__[:64]
+    return next((code for kind, code in TEMPORARY_ERRORS if isinstance(exc, kind)), "INTERNAL_ERROR")
 
 
 class Publisher(Protocol):
@@ -51,7 +69,7 @@ class Publisher(Protocol):
 
 
 class Agent(Protocol):
-    async def render(self, transcript: str, policy: Policy, input_type: str, language: str) -> AgentResult: ...
+    async def render(self, transcript: str, policy: Policy) -> AgentResult: ...
 
 
 class RenderWorker:
@@ -87,13 +105,12 @@ class RenderWorker:
         try:
             if self._workspace.document_exists(event.job_id):
                 # Same message delivered again (e.g. crash after writing): no second LLM call.
-                document_path = self._workspace.document_path(event.job_id)
                 logger.info("document already exists, republishing", extra={**log, "stage": "duplicate"})
             else:
-                policy = get_policy(event.output_type)
-                transcript = self._workspace.read_transcript(event.transcript_path)
-                result = await self._agent.render(transcript, policy, event.input_type, event.language)
-                document_path = self._workspace.write_document(event.job_id, result.markdown)
+                policy = get_policy(event.render_type)
+                transcript = self._workspace.read_transcript(event.job_id)
+                result = await self._agent.render(transcript, policy)
+                self._workspace.write_document(event.job_id, result.markdown)
                 logger.info(
                     "document rendered",
                     extra={**log, "stage": "rendered", "save_attempts": result.save_attempts},
@@ -102,7 +119,7 @@ class RenderWorker:
             code = next(c for t, c in PERMANENT_ERRORS.items() if isinstance(exc, t))
             raise PermanentJobError(code, str(exc)) from exc
 
-        document_event = DocumentReadyEvent.from_transcript(event, document_path)
+        document_event = DocumentReadyEvent.from_transcript(event)
         await self._publisher.publish(self._next_routing_key, document_event)
         await self.publish_status(event, "SUCCEEDED")
 

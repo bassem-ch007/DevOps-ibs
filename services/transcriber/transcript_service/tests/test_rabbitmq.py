@@ -3,7 +3,13 @@ from unittest.mock import AsyncMock, MagicMock
 import aio_pika
 
 from app import config
-from app.rabbitmq import DLQ_ARGUMENTS, QUEUE_ARGUMENTS, RENDER_QUEUE_ARGUMENTS, declare_topology
+from app.rabbitmq import (
+    DLQ_ARGUMENTS,
+    QUEUE_ARGUMENTS,
+    RENDER_QUEUE_ARGUMENTS,
+    STATUS_QUEUE_ARGUMENTS,
+    declare_topology,
+)
 
 
 def fake_channel():
@@ -30,7 +36,14 @@ async def test_declares_the_contract_topology():
     channel.set_qos.assert_awaited_once_with(prefetch_count=config.WORKER_CONCURRENCY)
     channel.declare_exchange.assert_any_await("pipeline.events", aio_pika.ExchangeType.TOPIC, durable=True)
     channel.declare_exchange.assert_any_await("pipeline.dlx", aio_pika.ExchangeType.DIRECT, durable=True)
-    assert set(queues) == {"q.transcribe", "q.transcribe.dlq", "q.render", "q.render.dlq"}
+    assert set(queues) == {
+        "q.transcribe",
+        "q.transcribe.dlq",
+        "q.render",
+        "q.render.dlq",
+        "q.status",
+        "q.status.dlq",
+    }
 
     queues["q.transcribe"].bind.assert_awaited_once_with(events, routing_key="audio.ready")
     queues["q.transcribe.dlq"].bind.assert_awaited_once_with(dlx, routing_key="q.transcribe.dlq")
@@ -55,8 +68,20 @@ def test_stage_queues_share_the_same_arguments_except_their_dead_letter_queue():
         "x-dead-letter-routing-key": "q.transcribe.dlq",
     }
     assert RENDER_QUEUE_ARGUMENTS == {**QUEUE_ARGUMENTS, "x-dead-letter-routing-key": "q.render.dlq"}
+    assert STATUS_QUEUE_ARGUMENTS == {**QUEUE_ARGUMENTS, "x-dead-letter-routing-key": "q.status.dlq"}
 
 
 def test_routing_keys_follow_the_contract():
     assert config.CONSUME_ROUTING_KEY == "audio.ready"
     assert config.NEXT_ROUTING_KEY == "transcript.ready"
+    assert config.STATUS_ROUTING_KEY == "job.status"
+
+
+async def test_status_queue_is_declared_so_job_status_is_never_dropped():
+    channel, events, dlx, queues = fake_channel()
+
+    await declare_topology(channel)
+
+    queues["q.status"].bind.assert_awaited_once_with(events, routing_key="job.status")
+    queues["q.status.dlq"].bind.assert_awaited_once_with(dlx, routing_key="q.status.dlq")
+    assert queues["q.status"].kwargs == {"durable": True, "arguments": STATUS_QUEUE_ARGUMENTS}

@@ -12,11 +12,12 @@ def _required(name: str) -> str:
     return value
 
 
-def work_dir(workspace_dir: str, relative: str, absolute: str, default: str) -> str:
-    """Folder for this service's output, relative to the workspace.
+def work_dir(workspace_dir: str, relative: str, absolute: str, default: str, name: str) -> str:
+    """A folder inside the shared workspace, returned relative to it.
 
-    The relative setting wins if set; otherwise the absolute one (as docker-compose.yaml
-    sets RENDERER_WORK_DIR=/workspace/renderer), which must be inside the workspace.
+    The relative setting wins if set; otherwise the absolute one (docker-compose.yaml
+    sets e.g. RENDERER_WORK_DIR=/workspace/renderer), which must be inside the
+    workspace; otherwise the default.
     """
     if relative.strip():
         return relative.strip().strip("/")
@@ -24,7 +25,7 @@ def work_dir(workspace_dir: str, relative: str, absolute: str, default: str) -> 
         root = workspace_dir.rstrip("/") + "/"
         path = absolute.strip().rstrip("/")
         if not path.startswith(root) or not path[len(root) :]:
-            raise RuntimeError(f"RENDERER_WORK_DIR must be a folder inside WORKSPACE_DIR ({workspace_dir})")
+            raise RuntimeError(f"{name} must be a folder inside WORKSPACE_DIR ({workspace_dir})")
         return path[len(root) :]
     return default
 
@@ -39,10 +40,22 @@ LLM_TIMEOUT_SECONDS = float(os.getenv("LLM_TIMEOUT_SECONDS", "120"))
 # Longer transcripts are refused (permanent error) instead of overflowing the model's context.
 MAX_TRANSCRIPT_CHARS = int(os.getenv("MAX_TRANSCRIPT_CHARS", "100000"))
 
-# Files
+# Files (repo shared/contracts):
+# /workspace/transcriber/<job_id>/transcript.txt -> /workspace/renderer/<job_id>/result.md
 WORKSPACE_DIR = os.getenv("WORKSPACE_DIR", "/workspace")
+TRANSCRIPTS_DIR = work_dir(
+    WORKSPACE_DIR,
+    os.getenv("TRANSCRIPTS_DIR", ""),
+    os.getenv("TRANSCRIBER_WORK_DIR", ""),
+    "transcriber",
+    "TRANSCRIBER_WORK_DIR",
+)
 OUTPUT_DIR = work_dir(
-    WORKSPACE_DIR, os.getenv("RENDERER_OUTPUT_DIR", ""), os.getenv("RENDERER_WORK_DIR", ""), "renderer"
+    WORKSPACE_DIR,
+    os.getenv("RENDERER_OUTPUT_DIR", ""),
+    os.getenv("RENDERER_WORK_DIR", ""),
+    "renderer",
+    "RENDERER_WORK_DIR",
 )
 
 # RabbitMQ contract (same names as the transcriber)

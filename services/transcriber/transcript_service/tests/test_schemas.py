@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 import pytest
 from pydantic import ValidationError
 
-from app.schemas import AudioReadyEvent, TranscriptReadyEvent
+from app.schemas import AudioReadyEvent, JobStatusEvent, TranscriptReadyEvent
 
 
 def make_audio_event(**changes):
@@ -15,21 +15,16 @@ def make_audio_event(**changes):
         "schema_version": 1,
         "attempt": 1,
         "created_at": "2026-12-01T10:00:00Z",
-        "file_path": "audio_staging/job-1.mp3",
-        "language": "fr",
-        "input_type": "meeting",
-        "output_type": "summary",
+        "render_type": "course",
+        "audio_filename": "source.m4a",
     }
     event.update(changes)
     return event
 
 
 def test_audio_event_parses_from_raw_json():
-    raw = json.dumps(make_audio_event()).encode()
-    event = AudioReadyEvent.model_validate_json(raw)
-    assert event.file_path == "audio_staging/job-1.mp3"
-    assert (event.language, event.input_type, event.output_type) == ("fr", "meeting", "summary")
-    assert event.attempt == 1
+    event = AudioReadyEvent.model_validate_json(json.dumps(make_audio_event()).encode())
+    assert (event.render_type, event.audio_filename, event.attempt) == ("course", "source.m4a", 1)
 
 
 def test_attempt_and_schema_version_have_defaults():
@@ -42,20 +37,18 @@ def test_attempt_and_schema_version_have_defaults():
 @pytest.mark.parametrize(
     "change",
     [
-        {"event_type": "transcript.ready"},  # wrong event for this queue
+        {"event_type": "transcript.ready"},
         {"job_id": "not-a-uuid"},
         {"schema_version": 2},
         {"attempt": 0},
         {"created_at": "yesterday"},
-        {"language": "french"},  # not an ISO-639-1 code
-        {"language": "FR"},
-        {"input_type": ""},
-        {"output_type": ""},
-        {"file_path": ""},
-        {"file_path": "/etc/passwd"},  # absolute
-        {"file_path": "../secrets/key.txt"},  # escapes the workspace
-        {"file_path": "audio_staging/../../x.mp3"},
-        {"file_path": "C:\\audio\\job.mp3"},  # Windows path
+        {"render_type": "summary"},
+        {"render_type": ""},
+        {"audio_filename": ""},
+        {"audio_filename": "../source.m4a"},
+        {"audio_filename": "a/source.m4a"},
+        {"audio_filename": ".hidden"},
+        {"audio_filename": "C:\\audio.m4a"},
     ],
 )
 def test_invalid_audio_events_are_rejected(change):
@@ -63,7 +56,7 @@ def test_invalid_audio_events_are_rejected(change):
         AudioReadyEvent.model_validate(make_audio_event(**change))
 
 
-@pytest.mark.parametrize("field", ["file_path", "language", "input_type", "output_type"])
+@pytest.mark.parametrize("field", ["render_type", "audio_filename"])
 def test_required_job_fields_must_be_present(field):
     data = make_audio_event()
     del data[field]
@@ -72,40 +65,41 @@ def test_required_job_fields_must_be_present(field):
 
 
 def test_transcript_event_is_built_from_the_audio_event():
-    audio = AudioReadyEvent.model_validate(make_audio_event(attempt=2))
+    audio = AudioReadyEvent.model_validate(make_audio_event(attempt=2, render_type="discussion"))
 
-    event = TranscriptReadyEvent.from_audio(audio, "transcripts/job-1.txt")
+    event = TranscriptReadyEvent.from_audio(audio)
 
     assert event.event_type == "transcript.ready"
     assert event.job_id == audio.job_id
     assert event.event_id != audio.event_id
     assert event.attempt == 1
-    assert event.transcript_path == "transcripts/job-1.txt"
-    assert (event.language, event.input_type, event.output_type) == ("fr", "meeting", "summary")
+    assert event.render_type == "discussion"
     assert event.created_at.tzinfo is not None
 
 
-def test_transcript_event_serialises_to_plain_json():
+def test_transcript_event_serialises_to_the_contract_fields():
     audio = AudioReadyEvent.model_validate(make_audio_event())
-    data = json.loads(TranscriptReadyEvent.from_audio(audio, "transcripts/x.txt").model_dump_json())
+    data = json.loads(TranscriptReadyEvent.from_audio(audio).model_dump_json())
 
-    assert set(data) == {
-        "event_id",
-        "event_type",
-        "job_id",
-        "schema_version",
-        "attempt",
-        "created_at",
-        "transcript_path",
-        "language",
-        "input_type",
-        "output_type",
-    }
+    assert set(data) == {"event_id", "event_type", "job_id", "schema_version", "attempt", "created_at", "render_type"}
     UUID(data["event_id"])
-    assert data["event_type"] == "transcript.ready"
 
 
-def test_transcript_event_rejects_unsafe_path():
-    audio = AudioReadyEvent.model_validate(make_audio_event())
+def test_job_status_event():
+    job_id = uuid4()
+    event = JobStatusEvent.for_job(job_id, "RETRY_PENDING", attempt=2, error_code="GROQ_TIMEOUT")
+    data = json.loads(event.model_dump_json())
+
+    assert data["event_type"] == "job.status"
+    assert data["job_id"] == str(job_id)
+    assert (data["stage"], data["status"], data["error_code"], data["attempt"]) == (
+        "TRANSCRIBING",
+        "RETRY_PENDING",
+        "GROQ_TIMEOUT",
+        2,
+    )
+
+
+def test_job_status_rejects_unknown_status():
     with pytest.raises(ValidationError):
-        TranscriptReadyEvent.from_audio(audio, "../outside.txt")
+        JobStatusEvent.for_job(uuid4(), "DONE")

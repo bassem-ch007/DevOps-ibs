@@ -4,23 +4,28 @@ from app import config
 from app.config import work_dir
 
 
-def test_default_output_folder_is_renderer():
-    assert work_dir("/workspace", "", "", "renderer") == "renderer"
+def wd(relative="", absolute="", default="renderer"):
+    return work_dir("/workspace", relative, absolute, default, "RENDERER_WORK_DIR")
+
+
+def test_default_folders():
+    assert wd() == "renderer"
+    assert config.TRANSCRIPTS_DIR == "transcriber"
 
 
 def test_compose_work_dir_becomes_a_relative_folder():
-    assert work_dir("/workspace", "", "/workspace/renderer", "x") == "renderer"
-    assert work_dir("/workspace/", "", "/workspace/renderer/", "x") == "renderer"
+    assert wd(absolute="/workspace/renderer") == "renderer"
+    assert work_dir("/workspace/", "", "/workspace/renderer/", "x", "N") == "renderer"
 
 
 def test_relative_setting_wins():
-    assert work_dir("/workspace", "out", "/workspace/renderer", "x") == "out"
+    assert wd(relative="out", absolute="/workspace/renderer") == "out"
 
 
 @pytest.mark.parametrize("absolute", ["/tmp/renderer", "/workspace", "/workspace-other/x"])
 def test_work_dir_outside_the_workspace_is_refused(absolute):
     with pytest.raises(RuntimeError, match="RENDERER_WORK_DIR"):
-        work_dir("/workspace", "", absolute, "x")
+        wd(absolute=absolute)
 
 
 def test_contract_names():

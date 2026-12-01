@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from app.document import ActionItem, Document, Question, Section, labels, render_markdown
+from app.document import ActionItem, Document, Question, Section, render_markdown
 
 
 def full_document():
@@ -16,7 +16,7 @@ def full_document():
 
 
 def test_markdown_has_every_part_in_a_fixed_order():
-    markdown = render_markdown(full_document(), "en")
+    markdown = render_markdown(full_document())
 
     assert markdown.startswith("# Weekly sync\n")
     order = ["## Summary", "## Release", "## Key points", "## Action items", "## Revision questions"]
@@ -29,32 +29,26 @@ def test_markdown_has_every_part_in_a_fixed_order():
 
 
 def test_rendering_is_deterministic():
-    assert render_markdown(full_document(), "en") == render_markdown(full_document(), "en")
+    assert render_markdown(full_document()) == render_markdown(full_document())
 
 
 def test_empty_parts_are_left_out():
-    markdown = render_markdown(Document(title="T", summary="S"), "en")
+    markdown = render_markdown(Document(title="T", summary="S"))
     assert "Key points" not in markdown
     assert "Action items" not in markdown
     assert "Revision" not in markdown
 
 
-def test_headings_follow_the_language_with_english_fallback():
-    assert "## Résumé" in render_markdown(full_document(), "fr")
-    assert "## الملخص" in render_markdown(full_document(), "ar")
-    assert labels("xx") == labels("en")
-
-
 def test_note_is_shown_under_the_title():
-    markdown = render_markdown(full_document(), "fr", note="Ce contenu ressemble à un cours.")
-    assert markdown.startswith("# Weekly sync\n\n> **Remarque:** Ce contenu ressemble à un cours.\n")
+    markdown = render_markdown(full_document(), note="This looks like a course, not a discussion.")
+    assert markdown.startswith("# Weekly sync\n\n> **Note:** This looks like a course, not a discussion.\n")
 
 
 def test_llm_text_cannot_break_the_markdown_structure():
     document = Document(
         title="Title\n## Injected", summary="S", key_points=["one\n# two"], action_items=[ActionItem(task="a\nb")]
     )
-    markdown = render_markdown(document, "en")
+    markdown = render_markdown(document)
     assert "\n## Injected" not in markdown
     assert "\n# two" not in markdown
     assert "- one # two" in markdown

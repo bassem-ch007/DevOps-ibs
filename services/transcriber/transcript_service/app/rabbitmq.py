@@ -44,11 +44,15 @@ async def _declare_stage(
     return queue
 
 
-async def declare_topology(channel: AbstractChannel) -> AbstractQueue:
-    """Declares the exchanges, q.transcribe (input) and q.render (output). Safe to run again.
+STATUS_QUEUE_ARGUMENTS = queue_arguments(config.STATUS_DLQ)
 
-    q.render is declared here too so that transcript.ready events are kept until the
-    renderer consumes them, even if the renderer is not running yet.
+
+async def declare_topology(channel: AbstractChannel) -> AbstractQueue:
+    """Declares the exchanges, q.transcribe (input), q.render and q.status (outputs). Safe to run again.
+
+    The output queues are declared here too so that transcript.ready and job.status
+    events are kept until their consumers run, and so that publishing them with
+    mandatory=True never fails just because the other service started later.
     """
     await channel.set_qos(prefetch_count=config.WORKER_CONCURRENCY)
 
@@ -59,4 +63,5 @@ async def declare_topology(channel: AbstractChannel) -> AbstractQueue:
         channel, events, dlx, config.TRANSCRIBE_QUEUE, config.TRANSCRIBE_DLQ, config.CONSUME_ROUTING_KEY
     )
     await _declare_stage(channel, events, dlx, config.RENDER_QUEUE, config.RENDER_DLQ, config.NEXT_ROUTING_KEY)
+    await _declare_stage(channel, events, dlx, config.STATUS_QUEUE, config.STATUS_DLQ, config.STATUS_ROUTING_KEY)
     return queue

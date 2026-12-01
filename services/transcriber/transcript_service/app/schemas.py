@@ -1,27 +1,24 @@
+"""Messages on pipeline.events, as defined by the repo's shared/contracts."""
+
 from datetime import UTC, datetime
-from pathlib import PurePosixPath, PureWindowsPath
 from typing import Literal
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
-# ISO-639-1 code, for example "fr", "en", "ar"
-ISO_LANGUAGE_PATTERN = r"^[a-z]{2}$"
+RenderType = Literal["course", "discussion"]
+JobStatus = Literal["STARTED", "SUCCEEDED", "RETRY_PENDING", "FAILED"]
+
+# A plain file name chosen by the gateway (e.g. "source.m4a"): no folder, no "..".
+AUDIO_FILENAME_PATTERN = r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,254}$"
 
 
-def _check_relative_path(value: str) -> str:
-    """Paths in messages are relative to the shared workspace and may not escape it."""
-    if not value or not value.strip():
-        raise ValueError("must not be empty")
-    if "\\" in value or PureWindowsPath(value).drive or PurePosixPath(value).is_absolute():
-        raise ValueError("must be a relative POSIX path inside the workspace")
-    if ".." in PurePosixPath(value).parts:
-        raise ValueError("must not contain '..'")
-    return value
+def _now() -> datetime:
+    return datetime.now(UTC)
 
 
 class EventEnvelope(BaseModel):
-    """Fields every message on pipeline.events carries (Chatgpt PRD, section 4)."""
+    """Fields every message on pipeline.events carries."""
 
     event_id: UUID
     event_type: str
@@ -32,43 +29,37 @@ class EventEnvelope(BaseModel):
 
 
 class AudioReadyEvent(EventEnvelope):
-    """audio.ready, published by Service 1: where the audio is and how to handle it."""
+    """audio.ready, published by the gateway. The audio is /workspace/gateway/<job_id>/<audio_filename>."""
 
     event_type: Literal["audio.ready"]
-    file_path: str
-    language: str = Field(pattern=ISO_LANGUAGE_PATTERN)
-    input_type: str = Field(min_length=1)
-    output_type: str = Field(min_length=1)
-
-    @field_validator("file_path")
-    @classmethod
-    def _file_path_is_safe(cls, value: str) -> str:
-        return _check_relative_path(value)
+    render_type: RenderType
+    audio_filename: str = Field(pattern=AUDIO_FILENAME_PATTERN)
 
 
 class TranscriptReadyEvent(EventEnvelope):
-    """transcript.ready, published by the transcriber for the renderer."""
+    """transcript.ready, for the renderer. The transcript is /workspace/transcriber/<job_id>/transcript.txt."""
 
     event_type: Literal["transcript.ready"] = "transcript.ready"
-    transcript_path: str
-    language: str = Field(pattern=ISO_LANGUAGE_PATTERN)
-    input_type: str = Field(min_length=1)
-    output_type: str = Field(min_length=1)
-
-    @field_validator("transcript_path")
-    @classmethod
-    def _transcript_path_is_safe(cls, value: str) -> str:
-        return _check_relative_path(value)
+    render_type: RenderType
 
     @classmethod
-    def from_audio(cls, audio: AudioReadyEvent, transcript_path: str) -> "TranscriptReadyEvent":
-        """Next event for the same job: new event id and time, same job details."""
+    def from_audio(cls, audio: AudioReadyEvent) -> "TranscriptReadyEvent":
+        """Next event for the same job: new event id and time, same render type."""
+        return cls(event_id=uuid4(), job_id=audio.job_id, created_at=_now(), render_type=audio.render_type)
+
+
+class JobStatusEvent(EventEnvelope):
+    """job.status, for the gateway (which keeps the job's state)."""
+
+    event_type: Literal["job.status"] = "job.status"
+    stage: Literal["TRANSCRIBING"] = "TRANSCRIBING"
+    status: JobStatus
+    error_code: str | None = Field(default=None, max_length=64)
+
+    @classmethod
+    def for_job(
+        cls, job_id: UUID, status: JobStatus, attempt: int = 1, error_code: str | None = None
+    ) -> "JobStatusEvent":
         return cls(
-            event_id=uuid4(),
-            job_id=audio.job_id,
-            created_at=datetime.now(UTC),
-            transcript_path=transcript_path,
-            language=audio.language,
-            input_type=audio.input_type,
-            output_type=audio.output_type,
+            event_id=uuid4(), job_id=job_id, created_at=_now(), attempt=attempt, status=status, error_code=error_code
         )

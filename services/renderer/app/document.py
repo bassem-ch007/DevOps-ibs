@@ -34,43 +34,17 @@ class Document(BaseModel):
     questions: list[Question] = Field(default_factory=list, max_length=30)
 
 
-# Section headings in the output language; any other language falls back to English.
+# Section headings (the pipeline is English only).
 LABELS = {
-    "en": {
-        "summary": "Summary",
-        "key_points": "Key points",
-        "action_items": "Action items",
-        "questions": "Revision questions",
-        "answer": "Answer",
-        "owner": "Owner",
-        "due": "Due",
-        "note": "Note",
-    },
-    "fr": {
-        "summary": "Résumé",
-        "key_points": "Points clés",
-        "action_items": "Actions à mener",
-        "questions": "Questions de révision",
-        "answer": "Réponse",
-        "owner": "Responsable",
-        "due": "Échéance",
-        "note": "Remarque",
-    },
-    "ar": {
-        "summary": "الملخص",
-        "key_points": "النقاط الرئيسية",
-        "action_items": "المهام",
-        "questions": "أسئلة المراجعة",
-        "answer": "الإجابة",
-        "owner": "المسؤول",
-        "due": "الموعد",
-        "note": "ملاحظة",
-    },
+    "summary": "Summary",
+    "key_points": "Key points",
+    "action_items": "Action items",
+    "questions": "Revision questions",
+    "answer": "Answer",
+    "owner": "Owner",
+    "due": "Due",
+    "note": "Note",
 }
-
-
-def labels(language: str) -> dict[str, str]:
-    return LABELS.get(language, LABELS["en"])
 
 
 def _one_line(text: str) -> str:
@@ -78,9 +52,9 @@ def _one_line(text: str) -> str:
     return " ".join(text.split())
 
 
-def render_markdown(document: Document, language: str, note: str | None = None) -> str:
+def render_markdown(document: Document, note: str | None = None) -> str:
     """Deterministic Markdown: the same document always gives the same text."""
-    t = labels(language)
+    t = LABELS
     lines = [f"# {_one_line(document.title)}", ""]
     if note:
         lines += [f"> **{t['note']}:** {_one_line(note)}", ""]
