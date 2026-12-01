@@ -1,5 +1,5 @@
 # Deployment — canonical Compose and system integration
-**Owner:** DevOps team. **Approved baseline, not deploy-ready.** Source of truth runtime definition: [compose.yaml](compose.yaml). Backend service targets: [Gateway](../services/gateway/SERVICE_SPEC.md), [Transcriber](../services/transcriber/SERVICE_SPEC.md), [Renderer](../services/renderer/SERVICE_SPEC.md), [Frontend](../frontend/SERVICE_SPEC.md). Code-vs-requirements: [CORRECTIONS.md](CORRECTIONS.md).
+**Owner:** DevOps team. **Approved baseline, not deploy-ready.** Source of truth runtime definition: [compose.yaml](compose.yaml). Backend service targets: [Gateway](../../services/gateway/SERVICE_SPEC.md), [Transcriber](../../services/transcriber/SERVICE_SPEC.md), [Renderer](../../services/renderer/SERVICE_SPEC.md), [Frontend](../../frontend/SERVICE_SPEC.md). Code-vs-requirements: [CORRECTIONS.md](CORRECTIONS.md).
 ## Runtime topology
 One Proxmox Ubuntu VM. Exactly one Gateway Uvicorn worker (FastAPI + own outbox/pipeline/SMTP), one Transcriber and one Renderer with concurrency/prefetch one job each; PostgreSQL 17; RabbitMQ 4; optional cloudflared public profile. Frontend is user-facing at app.lithoapp.online and must have an academic container deliverable or instructor-approved deviation. Jenkins/Nagios can be configured by Ansible separately, not additional business-service workers.
 ```mermaid
