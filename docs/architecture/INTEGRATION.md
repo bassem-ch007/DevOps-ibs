@@ -22,4 +22,4 @@ sequenceDiagram
   Gateway-->>User: Stage + email outcome only
 ```
 
-**Only Gateway connects to PostgreSQL.** All file data is on a single shared volume `pipeline_work` in separate `gateway/`, `transcriber/`, `renderer/` subdirectories. RabbitMQ only transports event metadata; Cloudflare Tunnel exposes gateway HTTP only. No browser result retrieval. See [event contract](../../devops/deployment/EVENT_CONTRACT.md) and `deployment/README.md`.
+**Only Gateway connects to PostgreSQL.** All file data is on a single shared volume `pipeline_work` in separate `gateway/`, `transcriber/`, `renderer/` subdirectories. RabbitMQ only transports event metadata; Cloudflare Tunnel exposes gateway HTTP only. No browser result retrieval. See [event contract](../../devops/deployment/EVENT_CONTRACT.md) and `devops/deployment/README.md`.
