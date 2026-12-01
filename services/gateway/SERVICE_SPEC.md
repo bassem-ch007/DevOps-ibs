@@ -1,5 +1,5 @@
 # Gateway — authoritative service specification
-**Status:** APPROVED TARGET, not implemented/verified in full. **Updated:** 2026-12-02. **Owner:** Gateway/backend team. Start with [CORRECTIONS.md](CORRECTIONS.md) before editing existing code. Shared event contract: [../../shared/contracts](../../shared/contracts/README.md).
+**Status:** APPROVED TARGET, not implemented/verified in full. **Updated:** 2026-12-02. **Owner:** Gateway/backend team. Start with [CORRECTIONS.md](CORRECTIONS.md) before editing existing code. Shared event contract: [../../shared/contracts](../../devops/deployment/EVENT_CONTRACT.md).
 ## Mission and boundaries
 The only public application HTTP backend is FastAPI Gateway. It owns user/session auth, upload validation/storage, PostgreSQL, jobs and monotonic state, transactional outbox, RabbitMQ status and document consumers, Gmail SMTP delivery, and *post-SENT* file cleanup. Transcriber and Renderer are **not DB clients**; Nagios has a restricted read-only aggregate monitoring exception. Do not create a separate email worker or new broker queues.
 ## Incoming browser API
@@ -22,6 +22,6 @@ Inside one Gateway process: asynchronous SMTP supervisor (no fourth application 
 ## Operational/config constraints
 One Uvicorn worker; Gateway runtime user remains as-is (currently root); workers UID 1000. Shared volume `pipeline_work:/workspace` must be mutually readable/writable; repair only if actual permission test fails. No API credentials in logs. JWT, DB, RabbitMQ, Groq (workers only), SMTP secrets injected through Ansible Vault/CI. Gateway has no web-accessible Markdown route.
 ## Required service-level evidence
-Unit tests: 24,000,000-byte exact boundary; four formats; en-only; bad signature, DB rollback; owner access; state permutations; outbox publish/reconnect/dedupe; SMTP retry+crash ambiguity; cleanup/terminal replay. Real cross-service RabbitMQ+Postgres+Gmail acceptance is **manual** (not mandatory Jenkins gate). See [../../deployment/ACCEPTANCE.md](../../deployment/ACCEPTANCE.md).
+Unit tests: 24,000,000-byte exact boundary; four formats; en-only; bad signature, DB rollback; owner access; state permutations; outbox publish/reconnect/dedupe; SMTP retry+crash ambiguity; cleanup/terminal replay. Real cross-service RabbitMQ+Postgres+Gmail acceptance is **manual** (not mandatory Jenkins gate). See [../../devops/deployment/ACCEPTANCE.md](../../devops/deployment/ACCEPTANCE.md).
 ## Not decided — do not invent
 Password reset, email verification, account deletion, user cancel/retry, SHA file dedup, list/history endpoint, percent/ETA, full media validation, separate DB cleanup and cryptographic CSRF are not approved new features.
