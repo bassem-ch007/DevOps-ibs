@@ -206,7 +206,10 @@ sequenceDiagram
   participant SMTP
   Browser->>Gateway: POST /jobs (audio,render_type,language)
   Gateway->>Gateway: validate + stage audio atomically
-  Gateway->>Postgres: BEGIN; insert jobs QUEUED + outbox audio.ready; COMMIT
+  Gateway->>Postgres: BEGIN transaction
+  Gateway->>Postgres: INSERT jobs QUEUED
+  Gateway->>Postgres: INSERT outbox audio.ready
+  Gateway->>Postgres: COMMIT transaction
   Gateway-->>Browser: 202 job_id
   Gateway->>Postgres: read due outbox
   Gateway->>RabbitMQ: publish persistent audio.ready + await confirm
