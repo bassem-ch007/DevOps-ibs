@@ -1,0 +1,24 @@
+# DevOps-ibs — verified Proxmox environment and planned production resources.
+# Copy this file to terraform.tfvars on the Terraform operator machine.
+# terraform.tfvars is intentionally gitignored; keep machine-local overrides there.
+
+proxmox_node        = "lenovo-server"
+template_vm_id      = 9000
+vm_id               = 200
+vm_name             = "devops-ibs-app"
+
+vm_cores            = 4
+vm_memory_mib       = 5120 # 5 GiB reserved for the production guest
+vm_disk_gib         = 65
+
+disk_storage        = "local-lvm"
+network_bridge      = "vmbr0"
+guest_username      = "devops"
+
+# Check this path on the machine running Terraform, not on Proxmox.
+# This must point to the PUBLIC key, never the private key.
+ssh_public_key_path = "~/.ssh/id_ed25519.pub"
+
+# Preflight: 'qm config 9000' must show 'template: 1'.
+# Proxmox management IP 192.168.1.14 is NOT the future guest's IP.
+# Guest IPv4 is configured for DHCP in main.tf.
