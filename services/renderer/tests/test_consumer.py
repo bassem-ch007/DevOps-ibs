@@ -18,10 +18,7 @@ def transcript_body(**changes) -> bytes:
         "event_type": "transcript.ready",
         "job_id": str(uuid4()),
         "created_at": "2026-12-01T10:00:00Z",
-        "transcript_path": "transcriber/job.txt",
-        "language": "en",
-        "input_type": "lecture",
-        "output_type": "revision_questions",
+        "render_type": "course",
     }
     data.update(changes)
     return json.dumps(data).encode()
@@ -80,12 +77,12 @@ async def test_invalid_message_is_dead_lettered_without_calling_the_worker():
 
 
 async def test_permanent_failure_publishes_failed_and_is_dead_lettered():
-    worker = fake_worker(PermanentJobError("empty_transcript", "nothing to render"))
+    worker = fake_worker(PermanentJobError("EMPTY_TRANSCRIPT", "nothing to render"))
     message, retrier = fake_message(transcript_body()), fake_retrier()
 
     await process(worker, message, retrier)
 
-    assert statuses(worker) == [("FAILED", "empty_transcript")]
+    assert statuses(worker) == [("FAILED", "EMPTY_TRANSCRIPT")]
     message.reject.assert_awaited_once_with(requeue=False)
     retrier.publish.assert_not_called()
 
@@ -97,7 +94,7 @@ async def test_temporary_failure_publishes_retry_pending_and_republishes_the_nex
     with patch("app.consumer.asyncio.sleep", new=AsyncMock()) as sleep:
         await process(worker, message, retrier, retry_delay_seconds=5)
 
-    assert statuses(worker) == [("RETRY_PENDING", "TimeoutError")]
+    assert statuses(worker) == [("RETRY_PENDING", "LLM_TIMEOUT")]
     sleep.assert_awaited_once_with(10)  # 5 s x attempt 2
     routing_key, retried = retrier.publish.call_args.args
     assert (routing_key, retried.attempt) == ("q.render", 3)
@@ -110,13 +107,13 @@ async def test_last_attempt_publishes_failed_and_is_dead_lettered():
 
     await process(worker, message, retrier, max_attempts=3)
 
-    assert statuses(worker) == [("FAILED", "TimeoutError")]
+    assert statuses(worker) == [("FAILED", "LLM_TIMEOUT")]
     message.reject.assert_awaited_once_with(requeue=False)
     retrier.publish.assert_not_called()
 
 
 async def test_status_publish_failure_gives_the_message_back_to_the_broker():
-    worker = fake_worker(PermanentJobError("empty_transcript", "x"), status_error=ConnectionError("broker down"))
+    worker = fake_worker(PermanentJobError("EMPTY_TRANSCRIPT", "x"), status_error=ConnectionError("broker down"))
     message = fake_message(transcript_body())
 
     await process(worker, message)
@@ -137,7 +134,7 @@ async def test_retry_publish_failure_gives_the_message_back_to_the_broker():
 async def test_publisher_sends_persistent_json_with_ids_and_mandatory():
     exchange = MagicMock(publish=AsyncMock())
     transcript = TranscriptReadyEvent.model_validate_json(transcript_body())
-    event = DocumentReadyEvent.from_transcript(transcript, "renderer/x/result.md")
+    event = DocumentReadyEvent.from_transcript(transcript)
 
     await RabbitPublisher(exchange).publish("document.ready", event)
 
@@ -146,7 +143,7 @@ async def test_publisher_sends_persistent_json_with_ids_and_mandatory():
     assert message.delivery_mode == aio_pika.DeliveryMode.PERSISTENT
     assert message.message_id == str(event.event_id)
     assert message.type == "document.ready"
-    assert json.loads(message.body)["document_path"] == "renderer/x/result.md"
+    assert json.loads(message.body)["job_id"] == str(transcript.job_id)
 
 
 def test_json_formatter_keeps_only_allowed_fields():

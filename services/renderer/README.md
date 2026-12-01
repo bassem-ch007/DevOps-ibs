@@ -1,6 +1,6 @@
 # render — renderer worker (LangChain agent)
 
-Part of the DevOps-ibs pipeline. The renderer is a **RabbitMQ worker** (no HTTP server, no database): it takes a transcript, uses a **LangChain agent** on **Groq `openai/gpt-oss-120b`** to turn it into a structured study document, saves it as Markdown in the shared workspace, and tells the gateway the result and the job status.
+Part of the DevOps-ibs pipeline. The renderer is a **RabbitMQ worker** (no HTTP server, no database): it takes a transcript, uses a **LangChain agent** on **Groq `openai/gpt-oss-120b`** to turn it into a structured English document, saves it as Markdown in the shared workspace, and tells the gateway the result and the job status.
 
 ```
                     transcript.ready                                   document.ready
@@ -8,12 +8,12 @@ transcriber ──────────────────────�
                                                             │       job.status
                                                             └──────────────────────────▶ [ q.status ]   ──▶ gateway (job state)
 
-files:  /workspace/transcriber/<job_id>.txt  ──read──▶  renderer  ──write──▶  /workspace/renderer/<job_id>/result.md
+files:  /workspace/transcriber/<job_id>/transcript.txt  ──read──▶  renderer  ──write──▶  /workspace/renderer/<job_id>/result.md
 ```
 
 **Other services only ever talk to the renderer through RabbitMQ messages and files on the shared volume.** Section [Integration guide](#integration-guide) is everything a producer or consumer needs.
 
-Team decisions (2026-12-01): no database in the workers; input is the transcriber's `transcript.ready`; LangChain agent with tools; the document is written in the audio's language; `job.status` events are published.
+Team decisions (2026-12-01): messages and paths follow the repo's `shared/contracts` (Notion: "answer sofien"); no database in the workers (only the gateway has one); the pipeline is **English only**; LangChain agent with tools; `job.status` events are published.
 
 ---
 
@@ -29,7 +29,7 @@ Team decisions (2026-12-01): no database in the workers; input is the transcribe
 | Renderer **outputs** | `document.ready` → `q.delivery`; `job.status` → `q.status` |
 | Dead letters | exchange `pipeline.dlx` (direct) → `q.render.dlq`, `q.delivery.dlq`, `q.status.dlq` |
 | Message format | UTF-8 JSON, `content_type=application/json`, persistent, `message_id` = `event_id` |
-| Files | shared volume `pipeline_work` mounted at `/workspace`; paths in messages are **relative** to it |
+| Files | shared volume `pipeline_work` mounted at `/workspace`; **fixed per-job paths**, never sent in messages |
 | Delivery guarantee | at least once — every consumer must accept duplicates (key: `job_id`) |
 | Schema version | `schema_version: 1` |
 
@@ -37,32 +37,52 @@ Who does what:
 
 | Service | Publishes | Consumes |
 |---|---|---|
-| transcriber | `transcript.ready` | `audio.ready` (`q.transcribe`) |
-| **renderer** | `document.ready`, `job.status` | `transcript.ready` (`q.render`) |
-| gateway (to build) | `audio.ready` | `document.ready` (`q.delivery`), `job.status` (`q.status`) |
+| gateway | `audio.ready` | `document.ready` (`q.delivery`), `job.status` (`q.status`) |
+| transcriber | `transcript.ready`, `job.status` (`TRANSCRIBING`) | `audio.ready` (`q.transcribe`) |
+| **renderer** | `document.ready`, `job.status` (`RENDERING`) | `transcript.ready` (`q.render`) |
+
+Fixed files of one job:
+
+| Path | Written by | Read by |
+|---|---|---|
+| `/workspace/gateway/<job_id>/source.<ext>` | gateway | transcriber |
+| `/workspace/transcriber/<job_id>/transcript.txt` | transcriber | renderer |
+| `/workspace/renderer/<job_id>/result.md` | renderer | gateway |
 
 Always publish to the **exchange** with the routing key, never directly to a queue: the bindings decide where messages go.
+
+### Gateway checklist
+
+The gateway never talks to the renderer directly. For one job it:
+
+1. Stages the audio and publishes `audio.ready` — see `transcript_service/README.md`, section "Integration guide for the gateway".
+2. Consumes **`q.status`** and updates the job row from `stage` + `status` + `error_code` (section [Tracking the job](#tracking-the-job-jobstatus-queue-qstatus) below; the state mapping is in the transcriber README).
+3. Consumes **`q.delivery`**: on `document.ready`, reads `/workspace/renderer/<job_id>/result.md`, emails it, records the email result, marks the job COMPLETED, then acks (section [Receiving the document](#receiving-the-document-documentready-queue-qdelivery)).
+4. Deduplicates both consumers by `job_id` (at-least-once delivery) and acks only after its own database write or email.
+5. Never sends `transcript.ready` itself: the transcriber does.
+
+What the gateway needs from its own settings: `RABBITMQ_URL` (same vhost as the workers), the shared volume `pipeline_work` mounted at `/workspace`, and uid 1000.
 
 ### Common envelope (all messages)
 
 | Field | Type | Rule |
 |---|---|---|
 | `event_id` | UUID string | new for every message |
-| `event_type` | string | `transcript.ready`, `document.ready` or `job.status` |
+| `event_type` | string | `audio.ready`, `transcript.ready`, `document.ready` or `job.status` |
 | `job_id` | UUID string | the same for every message of one job |
 | `schema_version` | integer | `1` |
-| `attempt` | integer ≥ 1 | `1` for a new job; the renderer raises it when it retries |
+| `attempt` | integer ≥ 1 | `1` for a new job; a worker raises it when it retries |
 | `created_at` | ISO 8601 date-time with time zone | e.g. `2026-12-01T10:00:00Z` |
 
 Unknown extra fields are ignored. A message that breaks any rule is rejected to the dead-letter queue.
 
 ### Sending a job to the renderer (`transcript.ready`)
 
-Today the transcriber is the only producer. Anyone who sends a job must:
+The transcriber is the producer. Anyone who sends a job must:
 
-**1. Write the transcript file first**, then publish:
-- plain UTF-8 text, not empty, at most `MAX_TRANSCRIPT_CHARS` characters (default 100 000);
-- inside `/workspace`, readable by uid 1000 (mode 644);
+**1. Write the transcript file first**, at `/workspace/transcriber/<job_id>/transcript.txt`:
+- plain UTF-8 English text, not empty, at most `MAX_TRANSCRIPT_CHARS` characters (default 100 000);
+- readable by uid 1000 (mode 644);
 - written atomically (temporary file + rename), so the renderer never reads half a file.
 
 **2. Publish the message**, routing key `transcript.ready`:
@@ -70,10 +90,7 @@ Today the transcriber is the only producer. Anyone who sends a job must:
 | Field | Required | Rule |
 |---|---|---|
 | envelope fields | yes | see above, `event_type` = `transcript.ready` |
-| `transcript_path` | yes | relative to `/workspace`; no absolute path, no Windows path, no `..` |
-| `language` | yes | ISO-639-1, lower case, 2 letters (`en`, `fr`, `ar`…); the document is written in this language |
-| `input_type` | yes | `meeting`, `lecture`, `podcast` or `other` (other values are treated as `other`) |
-| `output_type` | yes | `summary`, `key_points` or `revision_questions` — anything else fails with `unknown_output_type` |
+| `render_type` | yes | `course` or `discussion` — anything else fails with `UNKNOWN_RENDER_TYPE` |
 
 ```json
 {
@@ -83,20 +100,16 @@ Today the transcriber is the only producer. Anyone who sends a job must:
   "schema_version": 1,
   "attempt": 1,
   "created_at": "2026-12-01T19:31:05Z",
-  "transcript_path": "transcriber/ea84b0c2-2c8c-4fc3-80ae-9defaa79f63a.txt",
-  "language": "en",
-  "input_type": "lecture",
-  "output_type": "revision_questions"
+  "render_type": "course"
 }
 ```
 
-What each `output_type` produces:
+What each `render_type` produces:
 
-| `output_type` | The document contains at least |
+| `render_type` | The document contains at least |
 |---|---|
-| `summary` | a summary and 2 thematic sections with bullet points |
-| `key_points` | a summary, 3 key points, and action items (owner/deadline only when said) |
-| `revision_questions` | a summary and 5 questions, each with its answer |
+| `course` | a summary, 2 thematic sections with bullet points, and 5 revision questions with their answers |
+| `discussion` | a summary, 3 key points (decisions included), and action items when there are any (owner/deadline only when said) |
 
 Publishing with Python (`aio-pika`), with broker confirmation and `mandatory=True` so an unroutable message raises instead of disappearing:
 
@@ -108,8 +121,7 @@ from datetime import UTC, datetime
 import aio_pika
 
 
-async def send_transcript_ready(rabbitmq_url: str, job_id: str, transcript_path: str,
-                                language: str, input_type: str, output_type: str) -> None:
+async def send_transcript_ready(rabbitmq_url: str, job_id: str, render_type: str) -> None:
     event = {
         "event_id": str(uuid.uuid4()),
         "event_type": "transcript.ready",
@@ -117,10 +129,7 @@ async def send_transcript_ready(rabbitmq_url: str, job_id: str, transcript_path:
         "schema_version": 1,
         "attempt": 1,
         "created_at": datetime.now(UTC).isoformat(),
-        "transcript_path": transcript_path,
-        "language": language,
-        "input_type": input_type,
-        "output_type": output_type,
+        "render_type": render_type,
     }
     connection = await aio_pika.connect_robust(rabbitmq_url)
     async with connection:
@@ -141,13 +150,7 @@ async def send_transcript_ready(rabbitmq_url: str, job_id: str, transcript_path:
 
 ### Receiving the document (`document.ready`, queue `q.delivery`)
 
-Published once the Markdown file exists. Consumer: the gateway (it emails the file).
-
-| Field | Rule |
-|---|---|
-| envelope fields | `event_type` = `document.ready`; `job_id` = the job's id; new `event_id`; `attempt` = 1 |
-| `document_path` | relative to `/workspace`, always `renderer/<job_id>/result.md` |
-| `language`, `input_type`, `output_type` | copied from the job (useful for the email subject) |
+Published once the Markdown file exists. Consumer: the gateway (it emails the file). The message is **the envelope only**: `event_type` = `document.ready`, `job_id` = the job's id, new `event_id`, `attempt` = 1. The gateway already knows the job's details from its database.
 
 ```json
 {
@@ -156,46 +159,40 @@ Published once the Markdown file exists. Consumer: the gateway (it emails the fi
   "job_id": "ea84b0c2-2c8c-4fc3-80ae-9defaa79f63a",
   "schema_version": 1,
   "attempt": 1,
-  "created_at": "2026-12-01T19:31:08Z",
-  "document_path": "renderer/ea84b0c2-2c8c-4fc3-80ae-9defaa79f63a/result.md",
-  "language": "en",
-  "input_type": "lecture",
-  "output_type": "revision_questions"
+  "created_at": "2026-12-01T19:31:08Z"
 }
 ```
 
-The file `/workspace/<document_path>` is UTF-8 Markdown, mode 644, complete when the event arrives (it is written atomically before publishing). Shape of the document:
+The file `/workspace/renderer/<job_id>/result.md` is UTF-8 Markdown, mode 644, complete when the event arrives (it is written atomically before publishing). Shape of the document (headings always in English):
 
 ```markdown
 # <title>
 
-> **Note:** <only when the recording does not look like the chosen input_type>
+> **Note:** <only when the recording does not look like the chosen render_type>
 
 ## Summary
 ...
-## <section heading>          (summary)
-## Key points                 (key_points)
-## Action items               (key_points: "- [ ] task (Owner: …; Due: …)")
-## Revision questions         (revision_questions: "1. **question**" then "   - Answer: …")
+## <section heading>          (course)
+## Key points                 (discussion)
+## Action items               (discussion, when any: "- [ ] task (Owner: …; Due: …)")
+## Revision questions         (course: "1. **question**" then "   - Answer: …")
 ```
-
-Headings are in English, French or Arabic depending on `language` (English for other languages).
 
 Consumer rules:
 - **Ack only after** your work is done (email sent and recorded), so a crash means redelivery, not loss.
 - **Deduplicate by `job_id`**: the same document can be announced twice (for example after a broker reconnect). Sending the email twice is the risk to avoid.
-- The renderer never deletes `result.md`; cleanup after delivery belongs to the gateway (retention policy is still an open team decision).
+- The renderer never deletes `result.md`; cleanup after delivery belongs to the gateway.
 
 ### Tracking the job (`job.status`, queue `q.status`)
 
-The renderer reports its stage of every job. Consumer: the gateway (it stores the job state shown to the user).
+Both workers report their stage of every job. Consumer: the gateway (it stores the job state shown to the user).
 
 | Field | Rule |
 |---|---|
 | envelope fields | `event_type` = `job.status`; `attempt` = the attempt being reported |
-| `stage` | always `RENDERING` for the renderer |
+| `stage` | `TRANSCRIBING` (transcriber) or `RENDERING` (renderer) |
 | `status` | `STARTED`, `SUCCEEDED`, `RETRY_PENDING` or `FAILED` |
-| `error_code` | `null`, or a short code (≤ 64 characters, never a message or user data) |
+| `error_code` | `null`, or a short upper-case code (≤ 64 characters, never a message or user data) |
 
 ```json
 {
@@ -207,11 +204,11 @@ The renderer reports its stage of every job. Consumer: the gateway (it stores th
   "created_at": "2026-12-01T19:32:57Z",
   "stage": "RENDERING",
   "status": "FAILED",
-  "error_code": "unknown_output_type"
+  "error_code": "UNKNOWN_RENDER_TYPE"
 }
 ```
 
-Possible sequences for one job:
+Possible sequences for one stage of a job:
 
 ```
 STARTED ──▶ SUCCEEDED                                                  (normal case)
@@ -219,18 +216,22 @@ STARTED ──▶ FAILED                                                     (pe
 STARTED ──▶ RETRY_PENDING ──▶ STARTED (attempt 2) ──▶ ... ──▶ SUCCEEDED or FAILED (after attempt 3)
 ```
 
-`SUCCEEDED` and `FAILED` are **final**. Messages can arrive twice or slightly out of order, so a consumer should keep the highest `attempt` and never move a job back from a final status.
+`SUCCEEDED` and `FAILED` are **final for their stage** (a `TRANSCRIBING SUCCEEDED` is followed by `RENDERING STARTED`). Messages can arrive twice or slightly out of order, so a consumer should keep the highest `attempt` per stage and never move a stage back from a final status.
 
-`error_code` values:
+Renderer `error_code` values:
 
 | Code | Kind | Meaning |
 |---|---|---|
-| `unknown_output_type` | permanent | `output_type` is not `summary`, `key_points` or `revision_questions` |
-| `transcript_not_found` | permanent | no file at `transcript_path` |
-| `unsafe_path` | permanent | the path points outside `/workspace` |
-| `empty_transcript` | permanent | the transcript has no text (for example silent audio) |
-| `transcript_too_long` | permanent | longer than `MAX_TRANSCRIPT_CHARS` |
-| a class name, e.g. `TimeoutError`, `RateLimitError`, `APIConnectionError`, `AgentFailedError` | temporary | Groq or network problem, or the agent did not produce a valid document; retried, then `FAILED` with the same code after attempt 3 |
+| `UNKNOWN_RENDER_TYPE` | permanent | `render_type` is not `course` or `discussion` |
+| `TRANSCRIPT_NOT_FOUND` | permanent | no file at `transcriber/<job_id>/transcript.txt` |
+| `UNSAFE_PATH` | permanent | the path resolves outside `/workspace` (e.g. a symlink) |
+| `EMPTY_TRANSCRIPT` | permanent | the transcript has no text (for example silent audio) |
+| `TRANSCRIPT_TOO_LONG` | permanent | longer than `MAX_TRANSCRIPT_CHARS` |
+| `AGENT_FAILED` | temporary | the agent did not produce a valid document |
+| `LLM_TIMEOUT`, `LLM_RATE_LIMIT`, `LLM_UNAVAILABLE`, `LLM_AUTH`, `LLM_ERROR` | temporary | Groq problem |
+| `BROKER_ERROR`, `STORAGE_ERROR`, `INTERNAL_ERROR` | temporary | RabbitMQ, file system or unexpected error |
+
+Temporary errors are retried, then reported `FAILED` with the same code after attempt 3. The transcriber's codes are listed in its README.
 
 Consuming with Python (`aio-pika`), ack after handling:
 
@@ -244,7 +245,7 @@ async def consume_status(rabbitmq_url: str, handle) -> None:
     connection = await aio_pika.connect_robust(rabbitmq_url)
     channel = await connection.channel()
     await channel.set_qos(prefetch_count=10)
-    queue = await channel.declare_queue("q.status", passive=True)  # declared by the renderer
+    queue = await channel.declare_queue("q.status", passive=True)  # declared by the workers
 
     async def on_message(message: aio_pika.abc.AbstractIncomingMessage) -> None:
         async with message.process(requeue=True):  # ack on success, requeue on exception
@@ -258,7 +259,7 @@ The same pattern works for `q.delivery`.
 
 ### Declaring the queues yourself
 
-The renderer declares `q.render`, `q.delivery`, `q.status` and their dead-letter queues when it starts (the transcriber also declares `q.render`). Consumers can use `passive=True` as above. If a service declares one of these queues itself, it must use **exactly** these arguments, or RabbitMQ refuses with `PRECONDITION_FAILED`:
+The renderer declares `q.render`, `q.delivery`, `q.status` and their dead-letter queues when it starts (the transcriber also declares `q.transcribe`, `q.render` and `q.status`). Consumers can use `passive=True` as above. If a service declares one of these queues itself, it must use **exactly** these arguments, or RabbitMQ refuses with `PRECONDITION_FAILED`:
 
 | Argument | Value |
 |---|---|
@@ -280,8 +281,8 @@ docker compose exec -u rabbitmq rabbitmq rabbitmqctl list_queues -p <vhost> name
 
 ### Compatibility
 
-- Fields and rules above are `schema_version: 1`. Any change must be made in the producer and the consumer together.
-- These formats differ from the repository's `shared/contracts` (agreed baseline: `render_type` only, fixed paths). Which one governs is an open team decision; until then this README describes what the running services actually exchange.
+- Fields and rules above are `schema_version: 1`, aligned with the repo's `shared/contracts`. Any change must be made in the producer and the consumer together.
+- Messages in the older format (`transcript_path`, `language`, `input_type`, `output_type`) are invalid and go to the dead-letter queue.
 
 ---
 
@@ -289,9 +290,9 @@ docker compose exec -u rabbitmq rabbitmq rabbitmqctl list_queues -p <vhost> name
 
 1. Publish `job.status` **STARTED**.
 2. If `renderer/<job_id>/result.md` already exists (duplicate delivery), skip the agent and go to step 5.
-3. Pick the policy for `output_type`, read and check the transcript.
+3. Pick the policy for `render_type`, read and check `transcriber/<job_id>/transcript.txt`.
 4. Run the agent. It calls two tools:
-   - `classify_content`: what kind of recording it is; if it differs from `input_type`, a one-sentence note is shown under the title;
+   - `classify_content`: what kind of recording it is (`course`, `discussion` or `other`); if it differs from `render_type`, a one-sentence note is shown under the title;
    - `save_document`: the structured document; invalid fields or missing parts are sent back to the model, which fixes them and calls again (step limit 12, then the job is retried).
 
    Our code renders the Markdown (deterministic) and writes it atomically, mode 644. The LLM never writes Markdown or files itself, and the prompt is always built on the server, never from message text; the transcript is passed as data, not instructions.
@@ -317,7 +318,8 @@ Logs are one JSON line per event (`job_id`, `attempt`, `delivery`, `stage`, `dur
 | `LLM_TIMEOUT_SECONDS` | `120` | per Groq request |
 | `MAX_TRANSCRIPT_CHARS` | `100000` | longer transcripts are refused |
 | `WORKSPACE_DIR` | `/workspace` | root of the shared volume |
-| `RENDERER_WORK_DIR` / `RENDERER_OUTPUT_DIR` | `renderer` | output folder (absolute inside the workspace / relative) |
+| `TRANSCRIBER_WORK_DIR` / `TRANSCRIPTS_DIR` | `transcriber` | input folder (absolute inside the workspace / relative, wins) |
+| `RENDERER_WORK_DIR` / `RENDERER_OUTPUT_DIR` | `renderer` | output folder (absolute inside the workspace / relative, wins) |
 | `MAX_ATTEMPTS` | `3` | must equal the transcriber's (it sets `q.render`'s delivery limit) |
 | `RETRY_DELAY_SECONDS` | `5` | base delay before a retry |
 | `WORKER_CONCURRENCY` | `1` | jobs processed at once |
@@ -358,10 +360,10 @@ docker compose run --rm renderer-tests python scripts/check_render_input.py
 docker compose up -d --build
 ```
 
-Send a job through the whole chain, then read the result (replace `<job_id>` with the id the first command prints):
+Send a job through the whole chain (the transcriber's helper plays the gateway; see its README for copying the audio file in), then read the result (replace `<job_id>` with the id the first command prints):
 
 ```powershell
-Get-Content transcript_service\scripts\send_test_job.py | docker compose exec -T transcriber python - audio_staging/my-audio.m4a --language en --output-type revision_questions
+Get-Content transcript_service\scripts\send_test_job.py | docker compose exec -T transcriber python - /workspace/uploads/my-audio.m4a --render-type course
 ```
 
 ```powershell
@@ -374,11 +376,11 @@ docker compose exec renderer cat /workspace/renderer/<job_id>/result.md
 |---|---|
 | `app/config.py` | environment variables and defaults |
 | `app/schemas.py` | `TranscriptReadyEvent`, `DocumentReadyEvent`, `JobStatusEvent` |
-| `app/storage.py` | `Workspace`: safe paths, transcript checks, atomic document write |
+| `app/storage.py` | `Workspace`: fixed paths, path safety, transcript checks, atomic document write |
 | `app/document.py` | `Document` model and deterministic Markdown rendering |
-| `app/policies.py` | allowed output types, required parts, system prompt |
+| `app/policies.py` | allowed render types (`course`, `discussion`), required parts, system prompt |
 | `app/agent.py` | LangChain agent with `classify_content` and `save_document` |
-| `app/worker.py` | one job: duplicates, permanent vs temporary errors, events |
+| `app/worker.py` | one job: duplicates, permanent vs temporary error codes, events |
 | `app/rabbitmq.py` | exchanges, `q.render`, `q.delivery`, `q.status` and dead-letter queues |
 | `app/consumer.py` | entry point `python -m app.consumer`: connection, ack/reject/retry, statuses, JSON logs |
 | `scripts/check_render_input.py` | coupling check (not in the runtime image) |
@@ -387,4 +389,3 @@ docker compose exec renderer cat /workspace/renderer/<job_id>/result.md
 ## Known limitations
 
 - The gateway (consumer of `q.delivery` and `q.status`) does not exist yet; events wait in those queues until it does.
-- The message formats differ from the repository's `shared/contracts`; a team decision is still open.

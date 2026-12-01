@@ -27,10 +27,8 @@ def audio_body(**changes) -> bytes:
         "event_type": "audio.ready",
         "job_id": str(uuid4()),
         "created_at": "2026-12-01T10:00:00Z",
-        "file_path": "audio_staging/job.mp3",
-        "language": "en",
-        "input_type": "lecture",
-        "output_type": "revision_questions",
+        "render_type": "course",
+        "audio_filename": "source.m4a",
     }
     data.update(changes)
     return json.dumps(data).encode()
@@ -44,10 +42,18 @@ def fake_message(body: bytes, headers=None):
     return message
 
 
-def fake_worker(error: Exception | None = None):
+def fake_worker(error: Exception | None = None, status_error: Exception | None = None):
     worker = MagicMock()
     worker.handle = AsyncMock(side_effect=error)
+    worker.publish_status = AsyncMock(side_effect=status_error)
     return worker
+
+
+def published_status(worker):
+    """(status, error_code) of the single job.status the consumer published."""
+    worker.publish_status.assert_awaited_once()
+    _event, status, code = worker.publish_status.call_args.args
+    return status, code
 
 
 def fake_retrier(error: Exception | None = None):
@@ -72,6 +78,7 @@ async def test_success_is_acked():
     message.nack.assert_not_called()
     message.reject.assert_not_called()
     retrier.publish.assert_not_called()
+    worker.publish_status.assert_not_called()  # STARTED/SUCCEEDED are the worker's job
 
 
 async def test_invalid_message_is_dead_lettered_without_calling_the_worker():
@@ -80,6 +87,18 @@ async def test_invalid_message_is_dead_lettered_without_calling_the_worker():
     await process(worker, message)
 
     worker.handle.assert_not_called()
+    worker.publish_status.assert_not_called()
+    message.reject.assert_awaited_once_with(requeue=False)
+
+
+async def test_old_message_format_is_dead_lettered():
+    old = audio_body(file_path="audio_staging/job.mp3")
+    data = json.loads(old)
+    del data["render_type"], data["audio_filename"]
+    message = fake_message(json.dumps(data).encode())
+
+    await process(fake_worker(), message)
+
     message.reject.assert_awaited_once_with(requeue=False)
 
 
@@ -91,9 +110,11 @@ async def test_non_json_message_is_dead_lettered():
 
 async def test_permanent_failure_is_dead_lettered():
     message, retrier = fake_message(audio_body()), fake_retrier()
+    worker = fake_worker(PermanentJobError("FILE_TOO_LARGE", "too big"))
 
-    await process(fake_worker(PermanentJobError("file_too_large", "too big")), message, retrier)
+    await process(worker, message, retrier)
 
+    assert published_status(worker) == ("FAILED", "FILE_TOO_LARGE")
     message.reject.assert_awaited_once_with(requeue=False)
     message.ack.assert_not_called()
     retrier.publish.assert_not_called()
@@ -101,10 +122,12 @@ async def test_permanent_failure_is_dead_lettered():
 
 async def test_temporary_failure_republishes_with_next_attempt_after_a_growing_delay():
     message, retrier = fake_message(audio_body(attempt=2)), fake_retrier()
+    worker = fake_worker(TimeoutError())
 
     with patch("app.consumer.asyncio.sleep", new=AsyncMock()) as sleep:
-        await process(fake_worker(ConnectionError("groq down")), message, retrier, retry_delay_seconds=5)
+        await process(worker, message, retrier, retry_delay_seconds=5)
 
+    assert published_status(worker) == ("RETRY_PENDING", "GROQ_TIMEOUT")
     sleep.assert_awaited_once_with(10)  # 5 s x attempt 2
     routing_key, retried = retrier.publish.call_args.args
     assert routing_key == "q.transcribe"
@@ -118,11 +141,26 @@ async def test_temporary_failure_republishes_with_next_attempt_after_a_growing_d
 async def test_last_attempt_is_dead_lettered_instead_of_retried():
     message, retrier = fake_message(audio_body(attempt=3)), fake_retrier()
 
-    await process(fake_worker(ConnectionError("groq down")), message, retrier, max_attempts=3)
+    worker = fake_worker(TimeoutError())
 
+    await process(worker, message, retrier, max_attempts=3)
+
+    assert published_status(worker) == ("FAILED", "GROQ_TIMEOUT")
     message.reject.assert_awaited_once_with(requeue=False)
     retrier.publish.assert_not_called()
     message.ack.assert_not_called()
+
+
+async def test_status_publish_failure_gives_the_message_back_to_the_broker():
+    message, retrier = fake_message(audio_body()), fake_retrier()
+    worker = fake_worker(TimeoutError(), status_error=ConnectionError("broker down"))
+
+    await process(worker, message, retrier)
+
+    message.nack.assert_awaited_once_with(requeue=True)
+    message.ack.assert_not_called()
+    message.reject.assert_not_called()
+    retrier.publish.assert_not_called()
 
 
 async def test_retry_publish_failure_gives_the_message_back_to_the_broker():
@@ -144,7 +182,7 @@ def test_delivery_number(headers, expected):
 
 async def test_publisher_sends_persistent_json_with_ids():
     exchange = MagicMock(publish=AsyncMock())
-    event = TranscriptReadyEvent.from_audio(AudioReadyEvent.model_validate_json(audio_body()), "transcripts/x.txt")
+    event = TranscriptReadyEvent.from_audio(AudioReadyEvent.model_validate_json(audio_body()))
 
     await RabbitPublisher(exchange).publish("transcript.ready", event)
 
@@ -154,7 +192,7 @@ async def test_publisher_sends_persistent_json_with_ids():
     assert message.content_type == "application/json"
     assert message.message_id == str(event.event_id)
     assert message.type == "transcript.ready"
-    assert json.loads(message.body)["transcript_path"] == "transcripts/x.txt"
+    assert json.loads(message.body)["render_type"] == "course"
 
 
 def test_json_formatter_keeps_only_allowed_fields():

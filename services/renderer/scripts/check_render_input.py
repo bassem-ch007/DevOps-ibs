@@ -1,7 +1,8 @@
 """Coupling check: are the messages waiting in q.render valid input for the renderer?
 
 Reads every message in q.render, validates it with TranscriptReadyEvent, checks the
-transcript file exists, then puts all messages back untouched. Nothing is consumed.
+render type and that /workspace/transcriber/<job_id>/transcript.txt exists, then puts
+all messages back untouched. Nothing is consumed.
 
     docker compose run --rm renderer-tests python scripts/check_render_input.py
 """
@@ -14,10 +15,12 @@ from pathlib import Path
 import aio_pika
 from pydantic import ValidationError
 
+from app.policies import POLICIES
 from app.schemas import TranscriptReadyEvent
 
 QUEUE = os.getenv("RENDER_QUEUE", "q.render")
 WORKSPACE = Path(os.getenv("WORKSPACE_DIR", "/workspace"))
+TRANSCRIPTS = WORKSPACE / "transcriber"
 
 
 async def main() -> int:
@@ -37,12 +40,14 @@ async def main() -> int:
                 problems += 1
                 print(f"INVALID  {message.body[:120]!r}\n         {exc.errors(include_input=False)}")
                 continue
-            transcript = WORKSPACE / event.transcript_path
+            transcript = TRANSCRIPTS / str(event.job_id) / "transcript.txt"
             exists = transcript.is_file()
-            problems += not exists
+            known = event.render_type in POLICIES
+            label = "OK     " if exists and known else ("UNKNOWN" if not known else "MISSING")
+            problems += not (exists and known)
             print(
-                f"{'OK     ' if exists else 'MISSING'}  job {event.job_id}  {event.output_type}/{event.language}"
-                f"  {event.transcript_path} ({transcript.stat().st_size if exists else 0} bytes)"
+                f"{label}  job {event.job_id}  render_type={event.render_type}"
+                f"  {transcript} ({transcript.stat().st_size if exists else 0} bytes)"
             )
 
         for message in held:

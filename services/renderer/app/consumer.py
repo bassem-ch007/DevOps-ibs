@@ -102,7 +102,7 @@ async def process_message(
     try:
         event = TranscriptReadyEvent.model_validate_json(message.body)
     except ValidationError as exc:
-        logger.error("invalid transcript.ready message", extra={"error_code": "invalid_message", "delivery": delivery})
+        logger.error("invalid transcript.ready message", extra={"error_code": "INVALID_MESSAGE", "delivery": delivery})
         logger.debug("validation errors: %s", exc.errors(include_input=False))
         await message.reject(requeue=False)  # no valid job id: nothing to report to the gateway
         return
@@ -198,7 +198,12 @@ async def run(stop: asyncio.Event) -> None:
 
         worker = RenderWorker(
             RenderAgent(groq_model(config.GROQ_API_KEY, config.RENDER_MODEL, config.LLM_TIMEOUT_SECONDS)),
-            Workspace(config.WORKSPACE_DIR, config.OUTPUT_DIR, config.MAX_TRANSCRIPT_CHARS),
+            Workspace(
+                config.WORKSPACE_DIR,
+                config.OUTPUT_DIR,
+                config.MAX_TRANSCRIPT_CHARS,
+                transcripts_dir=config.TRANSCRIPTS_DIR,
+            ),
             RabbitPublisher(exchange),
             next_routing_key=config.NEXT_ROUTING_KEY,
             status_routing_key=config.STATUS_ROUTING_KEY,

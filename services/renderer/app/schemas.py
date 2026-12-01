@@ -1,26 +1,14 @@
+"""Messages on pipeline.events, as defined by the repo's shared/contracts."""
+
 from datetime import UTC, datetime
-from pathlib import PurePosixPath, PureWindowsPath
 from typing import Literal
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
-# ISO-639-1 code, for example "fr", "en", "ar"
-ISO_LANGUAGE_PATTERN = r"^[a-z]{2}$"
-
-STAGE = "RENDERING"
+RenderType = Literal["course", "discussion"]
 JobStatus = Literal["STARTED", "SUCCEEDED", "RETRY_PENDING", "FAILED"]
-
-
-def _check_relative_path(value: str) -> str:
-    """Paths in messages are relative to the shared workspace and may not escape it."""
-    if not value or not value.strip():
-        raise ValueError("must not be empty")
-    if "\\" in value or PureWindowsPath(value).drive or PurePosixPath(value).is_absolute():
-        raise ValueError("must be a relative POSIX path inside the workspace")
-    if ".." in PurePosixPath(value).parts:
-        raise ValueError("must not contain '..'")
-    return value
+STAGE = "RENDERING"
 
 
 def _now() -> datetime:
@@ -38,49 +26,30 @@ class EventEnvelope(BaseModel):
     created_at: datetime
 
 
-class JobDetails(BaseModel):
-    """Job fields that travel with the messages, since no service reads a database."""
+class TranscriptReadyEvent(EventEnvelope):
+    """transcript.ready, published by the transcriber: the renderer's input.
 
-    language: str = Field(pattern=ISO_LANGUAGE_PATTERN)
-    input_type: str = Field(min_length=1)
-    output_type: str = Field(min_length=1)
-
-
-class TranscriptReadyEvent(EventEnvelope, JobDetails):
-    """transcript.ready, published by the transcriber: the renderer's input."""
+    The transcript is at the fixed path /workspace/transcriber/<job_id>/transcript.txt.
+    render_type is a plain string here so that an unknown value is reported as
+    UNKNOWN_RENDER_TYPE (job.status FAILED) instead of an invalid message.
+    """
 
     event_type: Literal["transcript.ready"]
-    transcript_path: str
-
-    @field_validator("transcript_path")
-    @classmethod
-    def _transcript_path_is_safe(cls, value: str) -> str:
-        return _check_relative_path(value)
+    render_type: str = Field(min_length=1, max_length=64)
 
 
-class DocumentReadyEvent(EventEnvelope, JobDetails):
-    """document.ready, published by the renderer for the gateway (which sends the email)."""
+class DocumentReadyEvent(EventEnvelope):
+    """document.ready, for the gateway (which emails the document).
+
+    Envelope only: the document is at the fixed path /workspace/renderer/<job_id>/result.md.
+    """
 
     event_type: Literal["document.ready"] = "document.ready"
-    document_path: str
-
-    @field_validator("document_path")
-    @classmethod
-    def _document_path_is_safe(cls, value: str) -> str:
-        return _check_relative_path(value)
 
     @classmethod
-    def from_transcript(cls, transcript: TranscriptReadyEvent, document_path: str) -> "DocumentReadyEvent":
-        """Next event for the same job: new event id and time, same job details."""
-        return cls(
-            event_id=uuid4(),
-            job_id=transcript.job_id,
-            created_at=_now(),
-            document_path=document_path,
-            language=transcript.language,
-            input_type=transcript.input_type,
-            output_type=transcript.output_type,
-        )
+    def from_transcript(cls, transcript: TranscriptReadyEvent) -> "DocumentReadyEvent":
+        """Next event for the same job: new event id and time."""
+        return cls(event_id=uuid4(), job_id=transcript.job_id, created_at=_now())
 
 
 class JobStatusEvent(EventEnvelope):

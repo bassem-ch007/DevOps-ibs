@@ -12,23 +12,30 @@ def workspace(tmp_path):
     return Workspace(tmp_path / "workspace")
 
 
-def test_audio_file_resolves_inside_the_workspace(workspace):
-    audio = workspace.root / "audio_staging" / "job.mp3"
+def stage_audio(workspace, job_id, name="source.m4a"):
+    audio = workspace.root / "gateway" / str(job_id) / name
     audio.parent.mkdir(parents=True)
     audio.write_bytes(b"audio")
+    return audio
 
-    assert workspace.audio_file("audio_staging/job.mp3") == audio
+
+def test_audio_file_is_read_from_the_gateway_job_folder(workspace):
+    job_id = uuid4()
+    audio = stage_audio(workspace, job_id)
+    assert workspace.audio_file(job_id, "source.m4a") == audio
 
 
 def test_missing_audio_file_raises(workspace):
-    with pytest.raises(AudioNotFoundError, match="audio_staging/nope.mp3"):
-        workspace.audio_file("audio_staging/nope.mp3")
+    job_id = uuid4()
+    with pytest.raises(AudioNotFoundError, match=f"gateway/{job_id}/source.m4a"):
+        workspace.audio_file(job_id, "source.m4a")
 
 
 def test_a_folder_is_not_an_audio_file(workspace):
-    (workspace.root / "audio_staging").mkdir(parents=True)
+    job_id = uuid4()
+    (workspace.root / "gateway" / str(job_id) / "source.m4a").mkdir(parents=True)
     with pytest.raises(AudioNotFoundError):
-        workspace.audio_file("audio_staging")
+        workspace.audio_file(job_id, "source.m4a")
 
 
 @pytest.mark.parametrize("path", ["../outside.mp3", "a/../../outside.mp3"])
@@ -40,31 +47,31 @@ def test_paths_escaping_the_workspace_are_refused(workspace, path):
 def test_symlink_pointing_outside_the_workspace_is_refused(workspace, tmp_path):
     outside = tmp_path / "secret.mp3"
     outside.write_bytes(b"secret")
-    workspace.root.mkdir(parents=True)
-    link = workspace.root / "link.mp3"
+    job_id = uuid4()
+    folder = workspace.root / "gateway" / str(job_id)
+    folder.mkdir(parents=True)
     try:
-        link.symlink_to(outside)
+        (folder / "source.m4a").symlink_to(outside)
     except OSError:
         pytest.skip("creating symlinks is not allowed on this machine")
 
     with pytest.raises(UnsafePathError):
-        workspace.audio_file("link.mp3")
+        workspace.audio_file(job_id, "source.m4a")
 
 
-def test_transcript_is_written_and_its_relative_path_returned(workspace):
+def test_transcript_is_written_at_the_fixed_path(workspace):
     job_id = uuid4()
 
-    relative = workspace.write_transcript(job_id, "bonjour à tous")
+    relative = workspace.write_transcript(job_id, "hello everyone")
 
-    assert relative == f"transcripts/{job_id}.txt"
-    assert (workspace.root / relative).read_text(encoding="utf-8") == "bonjour à tous"
+    assert relative == f"transcriber/{job_id}/transcript.txt"
+    assert (workspace.root / relative).read_text(encoding="utf-8") == "hello everyone"
     assert workspace.transcript_exists(job_id)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX file modes only")
 def test_transcript_is_readable_by_other_services(workspace):
-    job_id = uuid4()
-    relative = workspace.write_transcript(job_id, "text")
+    relative = workspace.write_transcript(uuid4(), "text")
     assert (workspace.root / relative).stat().st_mode & 0o777 == 0o644
 
 
@@ -72,7 +79,6 @@ def test_rewriting_a_transcript_replaces_it(workspace):
     job_id = uuid4()
     workspace.write_transcript(job_id, "first")
     workspace.write_transcript(job_id, "second")
-
     assert (workspace.root / workspace.transcript_path(job_id)).read_text(encoding="utf-8") == "second"
 
 
@@ -82,12 +88,11 @@ def test_failed_write_leaves_no_partial_or_temporary_file(workspace):
         with pytest.raises(OSError, match="disk full"):
             workspace.write_transcript(job_id, "text")
 
-    folder = workspace.root / "transcripts"
     assert not workspace.transcript_exists(job_id)
-    assert os.listdir(folder) == []
+    assert os.listdir(workspace.root / "transcriber" / str(job_id)) == []
 
 
-def test_transcripts_folder_is_configurable(tmp_path):
-    workspace = Workspace(tmp_path, transcripts_dir="transcripts_data")
+def test_folders_are_configurable(tmp_path):
+    workspace = Workspace(tmp_path, audio_dir="in", transcripts_dir="out")
     job_id = uuid4()
-    assert workspace.write_transcript(job_id, "x") == f"transcripts_data/{job_id}.txt"
+    assert workspace.write_transcript(job_id, "x") == f"out/{job_id}/transcript.txt"

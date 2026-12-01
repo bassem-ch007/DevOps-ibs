@@ -12,46 +12,59 @@ def _required(name: str) -> str:
     return value
 
 
+def work_dir(workspace_dir: str, relative: str, absolute: str, default: str, name: str) -> str:
+    """A folder inside the shared workspace, returned relative to it.
+
+    The relative setting wins if set; otherwise the absolute one (docker-compose.yaml
+    sets e.g. TRANSCRIBER_WORK_DIR=/workspace/transcriber), which must be inside the
+    workspace; otherwise the default.
+    """
+    if relative.strip():
+        return relative.strip().strip("/")
+    if absolute.strip():
+        root = workspace_dir.rstrip("/") + "/"
+        path = absolute.strip().rstrip("/")
+        if not path.startswith(root) or not path[len(root) :]:
+            raise RuntimeError(f"{name} must be a folder inside WORKSPACE_DIR ({workspace_dir})")
+        return path[len(root) :]
+    return default
+
+
 # Secrets and connections
 GROQ_API_KEY = _required("GROQ_API_KEY")
 RABBITMQ_URL = _required("RABBITMQ_URL")
 
-# Transcription
+# Transcription (English only, team decision 2026-12-01)
 TRANSCRIPTION_MODEL = os.getenv("TRANSCRIPTION_MODEL", "whisper-large-v3")
-WORKSPACE_DIR = os.getenv("WORKSPACE_DIR", "/workspace")
-
-
-def transcripts_dir(workspace_dir: str, transcripts: str, work_dir: str) -> str:
-    """Folder for transcripts, relative to the workspace.
-
-    TRANSCRIPTS_DIR wins if set; otherwise TRANSCRIBER_WORK_DIR (an absolute path
-    inside the workspace, as docker-compose.yaml sets it); otherwise "transcripts".
-    """
-    if transcripts.strip():
-        return transcripts.strip().strip("/")
-    if work_dir.strip():
-        root = workspace_dir.rstrip("/") + "/"
-        work = work_dir.strip().rstrip("/")
-        if not work.startswith(root) or not work[len(root) :]:
-            raise RuntimeError(f"TRANSCRIBER_WORK_DIR must be a folder inside WORKSPACE_DIR ({workspace_dir})")
-        return work[len(root) :]
-    return "transcripts"
-
-
-TRANSCRIPTS_DIR = transcripts_dir(
-    WORKSPACE_DIR, os.getenv("TRANSCRIPTS_DIR", ""), os.getenv("TRANSCRIBER_WORK_DIR", "")
-)
+TRANSCRIPTION_LANGUAGE = os.getenv("TRANSCRIPTION_LANGUAGE", "en")
 MAX_FILE_MB = float(os.getenv("MAX_FILE_MB", "25"))
 
-# RabbitMQ contract (Chatgpt PRD, section 4)
+# Files (repo shared/contracts):
+# /workspace/gateway/<job_id>/<audio_filename> -> /workspace/transcriber/<job_id>/transcript.txt
+WORKSPACE_DIR = os.getenv("WORKSPACE_DIR", "/workspace")
+AUDIO_DIR = work_dir(
+    WORKSPACE_DIR, os.getenv("AUDIO_DIR", ""), os.getenv("GATEWAY_WORK_DIR", ""), "gateway", "GATEWAY_WORK_DIR"
+)
+TRANSCRIPTS_DIR = work_dir(
+    WORKSPACE_DIR,
+    os.getenv("TRANSCRIPTS_DIR", ""),
+    os.getenv("TRANSCRIBER_WORK_DIR", ""),
+    "transcriber",
+    "TRANSCRIBER_WORK_DIR",
+)
+
+# RabbitMQ contract (repo shared/contracts)
 PIPELINE_EXCHANGE = os.getenv("PIPELINE_EXCHANGE", "pipeline.events")
 DEAD_LETTER_EXCHANGE = os.getenv("DEAD_LETTER_EXCHANGE", "pipeline.dlx")
 TRANSCRIBE_QUEUE = os.getenv("TRANSCRIBE_QUEUE", "q.transcribe")
 TRANSCRIBE_DLQ = os.getenv("TRANSCRIBE_DLQ", "q.transcribe.dlq")
 RENDER_QUEUE = os.getenv("RENDER_QUEUE", "q.render")  # the renderer's input; declared here so no event is lost
 RENDER_DLQ = os.getenv("RENDER_DLQ", "q.render.dlq")
+STATUS_QUEUE = os.getenv("STATUS_QUEUE", "q.status")  # the gateway's job-status input; declared here too
+STATUS_DLQ = os.getenv("STATUS_DLQ", "q.status.dlq")
 CONSUME_ROUTING_KEY = "audio.ready"  # fixed by the contract
 NEXT_ROUTING_KEY = "transcript.ready"  # fixed by the contract
+STATUS_ROUTING_KEY = "job.status"  # fixed by the contract
 
 # Retries and concurrency
 MAX_ATTEMPTS = int(os.getenv("MAX_ATTEMPTS", "3"))
