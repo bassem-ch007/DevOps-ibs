@@ -1,27 +1,11 @@
-# Gateway (FastAPI)
+# Gateway (FastAPI) — contributor entry point
 
-**Branch:** `feature/backend`. Gateway is the only public backend and the only application service with PostgreSQL credentials.
+**Approved end-to-end requirements:** [SERVICE_SPEC.md](SERVICE_SPEC.md) · **Required code corrections:** [CORRECTIONS.md](CORRECTIONS.md). These supersede older planning guidance in [GATEWAY_IMPLEMENTATION.md](GATEWAY_IMPLEMENTATION.md) wherever it conflicts. Preserve the existing authentication implementation under `app/auth/`, `app/api/routes/auth.py`, `app/middleware/`, historical migrations and tests. [Auth handoff](docs/AUTHENTICATION_HANDOFF.md).
 
-**Start here:** [GATEWAY_IMPLEMENTATION.md](GATEWAY_IMPLEMENTATION.md) — complete stand-alone architecture, exact ORM and index design, APIs, RabbitMQ topology, SMTP recovery, security constraints, implementation steps and test requirements. No Notion access needed.
+The Gateway is the sole public FastAPI backend and only **business application** PostgreSQL client. It handles login/session, 24,000,000-byte English audio submissions in four formats, transactional job+audio.ready outbox, q.status/q.delivery consumers, strict job transitions, Gmail SMTP retries and file cleanup only after SENT commit. It uses one Uvicorn worker; no separate delivery or outbox container. Workers handle Groq processing via RabbitMQ and shared volume.
 
-**Preserve Sofien's authentication:** `app/auth/`, `app/api/routes/auth.py`, `app/middleware/`, `users`/`sessions`, existing migrations and tests. The [auth handoff](docs/AUTHENTICATION_HANDOFF.md) documents current security behavior.
+**Code paths:** `app/api/routes/jobs.py` upload/GET job; `app/jobs/service.py` state; `app/pipeline.py` AMQP outbox/status and Gmail; `app/config.py` settings; `app/api/routes/auth.py` existing IAM.
 
-**Runtime:** one `gateway` container with FastAPI + outbox publisher + RabbitMQ status/delivery consumers + SMTP retry supervisor. `POST /jobs` creates one job + outbox event transaction; `GET /jobs/{id}` returns owner-only processing and email status. No Markdown download or preview.
+**Runtime:** `uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1`. Local unit tests with project dev dependencies (`pytest -q`). Database schema initialization on a fresh deployment is owned by PostgreSQL container init SQL under [deployment](../../deployment/SYSTEM_SPEC.md), not an automatic Gateway Alembic job.
 
-**Database:** `users`, `sessions`, `jobs`, `outbox_events`, `processed_events`. No historical `job_events` table. New job/outbox indexes are added by append-only migration `3c6f7b4d2a11`. Never re-create historical migration revisions.
-
-**Health/monitoring:** `/health/live`, `/health/ready`, and private `python -m app.monitoring` inside Gateway for Nagios statistics.
-
-**Run locally (after configuring PostgreSQL, RabbitMQ and test SMTP):**
-
-```bash
-cd services/gateway
-python3.12 -m venv .venv && source .venv/bin/activate
-pip install -e '.[dev]'
-alembic upgrade head
-pytest -q
-ruff check app tests
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
-```
-
-**Integration warning:** the current Transcriber branch still lacks `job.status` publication; worker event field conventions differ from the older shared README. The full specification documents the temporary compatibility mapping and ownership. Do not claim integration is complete before testing against the actual worker branches.
+**Attention:** existing code still permits eight formats/25MiB/five language codes, has insufficient ordering protection and lacks approved post-SENT cleanup. Do not claim those items fixed until [CORRECTIONS.md](CORRECTIONS.md) tests pass.
