@@ -64,7 +64,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       RABBITMQ_URL: ${RABBITMQ_URL:?Set RABBITMQ_URL}
       WORKSPACE_DIR: /workspace
-      GATEWAY_WORK_DIR: /workspace/jobs
+      GATEWAY_WORK_DIR: /workspace/gateway
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY}
       JWT_ALGORITHM: HS256
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://app.lithoapp.online}
@@ -111,7 +111,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       RABBITMQ_URL: ${RABBITMQ_URL:?Set RABBITMQ_URL}
       WORKSPACE_DIR: /workspace
-      TRANSCRIBER_WORK_DIR: /workspace/jobs
+      TRANSCRIBER_WORK_DIR: /workspace/transcriber
       GROQ_API_KEY: ${GROQ_API_KEY:?Set GROQ_API_KEY}
       TRANSCRIPTION_MODEL: ${TRANSCRIPTION_MODEL:-whisper-large-v3}
       WORKER_CONCURRENCY: "1"
@@ -143,7 +143,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       RABBITMQ_URL: ${RABBITMQ_URL:?Set RABBITMQ_URL}
       WORKSPACE_DIR: /workspace
-      RENDERER_WORK_DIR: /workspace/jobs
+      RENDERER_WORK_DIR: /workspace/renderer
       GROQ_API_KEY: ${GROQ_API_KEY:?Set GROQ_API_KEY}
       RENDER_MODEL: ${RENDER_MODEL:-openai/gpt-oss-120b}
       WORKER_CONCURRENCY: "1"
@@ -192,7 +192,7 @@ networks:
     driver: bridge
 
 volumes:
-  # One application volume; workspaces are logical job directories within it.
+  # One application volume; each service owns its own stage subdirectory inside it.
   pipeline_work:
   # Dedicated internal state volumes, not application workspaces.
   postgres_data:
