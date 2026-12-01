@@ -1,9 +1,9 @@
-# Frontend
+# Frontend — developer entry point
 
-**Owner branch:** `frontend`.
+**Authoritative target behavior:** [SERVICE_SPEC.md](SERVICE_SPEC.md) · **Existing gaps:** [CORRECTIONS.md](CORRECTIONS.md). Current directory was a scaffold at the source audit; these documents do not claim implementation.
 
-Cloudflare Workers-hosted frontend. The frontend team may choose and document its framework (React/Vite etc. are options, not mandatory).
+Frontend exposes cookie-auth login and English audio upload (.mp3/.wav/.m4a/.flac, max 24,000,000 B), render_type course/discussion, and owner-only job plus Gmail email-status views. Backend API is `https://api.lithoapp.online`; use `credentials: "include"` and the existing Origin/header CSRF approach. No Markdown preview/download; no direct RabbitMQ, Groq, DB, SMTP or secret access.
 
-**Interface:** `https://api.lithoapp.online` gateway. Use credentials-enabled browser requests and HttpOnly cookie authentication. Implement login/register (if enabled), authenticated audio upload with `render_type`, job status polling and SMTP success/failure. **No Markdown preview or download**.
+Cloudflare Workers/static hosting has been considered; **academic brief explicitly requires a containerized frontend**, so implement a Dockerfile/container or obtain instructor approval for equivalent hosting. Framework has not been fixed in approved decisions.
 
-Add application files, tests, framework and Wrangler configuration under this directory. Keep model keys, SMTP secrets and JWT signing key out of frontend code.
+Coordinate API and shared-contract changes with Gateway; manual acceptance in [deployment/ACCEPTANCE.md](../deployment/ACCEPTANCE.md).
