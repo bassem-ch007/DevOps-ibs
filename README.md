@@ -1,6 +1,6 @@
 # DevOps-ibs
 
-Audio-to-Markdown application with **SMTP-only delivery**, developed by three collaborators. This repository is a **shared monorepo**: `main` holds the common structure and integration contracts, while `backend`, `frontend`, and `devops` are working branches.
+Audio-to-Markdown application with **SMTP-only delivery**, developed by three collaborators. This repository is a **shared monorepo**: `main` holds the common structure and integration contracts, while `feature/backend`, `frontend`, and `devops` are working branches.
 
 ## How it works
 
@@ -34,14 +34,14 @@ DevOps-ibs/
 └── README.md
 ```
 
-Empty directories are represented by a small README until each developer adds their own code. The structure intentionally **does not prescribe a frontend framework or backend implementation details** beyond the service boundaries and runtime contracts.
+Some infrastructure and frontend folders still contain placeholder README files; Gateway and workers contain Python source, Dockerfiles and tests. Shared contracts and merged code take precedence over old planning text.
 
 ## Branches / ownership
 
 | Branch | Primary work | Scope |
 | --- | --- | --- |
 | `main` | Team integration baseline | Approved shared layout and merged releases |
-| `backend` | Backend collaborator(s) | `services/`, `shared/contracts/`, backend tests and Dockerfiles |
+| `feature/backend` | Backend collaborator(s) | `services/`, `shared/contracts/`, backend tests and Dockerfiles |
 | `frontend` | Frontend collaborator(s) | `frontend/`, API client, UI and Workers configuration |
 | `devops` | DevOps collaborator(s) | `deployment/`, `infrastructure/`, CI/CD, networking and monitoring |
 
@@ -54,6 +54,10 @@ Empty directories are represented by a small README until each developer adds th
 - **Only the gateway connects to PostgreSQL.** Transcriber and renderer report progress through RabbitMQ `job.status` events, and PostgreSQL/RabbitMQ retain separate internal state volumes.
 - **Cloudflare Workers** serves frontend; **Cloudflare Tunnel** reaches the gateway; **Tailscale** is private administration.
 - **Terraform** provisions one Ubuntu VM on Proxmox; **Ansible/Vault** configures it; **Jenkins** builds/tests/pushes to Docker Hub/deploys; **Compose** runs the app; **Nagios** monitors it. Replacing the academic brief's Vagrant requirement with Terraform still needs instructor approval.
-- The `deployment/README.md` defines service dependencies and Compose settings; `shared/contracts/` defines event payloads and status reporting. The actual Python implementation and Docker images are still to be built. The actual service images/code are not yet implemented.
+- The `deployment/README.md` defines service dependencies and Compose settings; `shared/contracts/` defines event payloads and status reporting. The Gateway, Transcriber and Renderer implementations are merged, but deployment and end-to-end verification are still outstanding. DevOps automation and the frontend remain largely unimplemented.
 
-**Notion PRD:** https://app.notion.com/p/42850d342a3c8078bdcdcd9bb77efa23 — consult team decisions and resolve conflicting versions before implementation. Do not assume publication of this skeleton means the app works.
+**Start with:** [Full system architecture](SYSTEM_ARCHITECTURE.md) and [repository integration audit](INTEGRATION_AUDIT.md). The audit is the prioritized list of mismatches, unverified features and upcoming DevOps work.
+
+**Canonical Compose:** `deployment/compose.yaml`. The incomplete `services/docker-compose.yaml` is a non-production developer draft; do not deploy with it.
+
+**Notion PRD (historical, may be outdated):** https://app.notion.com/p/42850d342a3c8078bdcdcd9bb77efa23 — consult team decisions and resolve conflicting versions before implementation. Do not assume publication of this skeleton means the app works.

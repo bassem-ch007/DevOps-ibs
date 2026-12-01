@@ -162,7 +162,7 @@ Event envelope common: `event_id` UUID, `event_type`, `job_id` UUID, `schema_ver
 
 ### Worker message-field mismatch: existing code vs older shared README
 
-The **actual checked-in worker branches** currently expect these fields rather than only render_type:
+**Historical note (superseded after merge):** earlier worker feature branches used these extra fields. The current merged worker source now accepts the shared `render_type` / `audio_filename` contract. Example below shows the old Gateway payload, which contains unnecessary compatibility fields:
 
 ```json
 {
@@ -181,16 +181,16 @@ The **actual checked-in worker branches** currently expect these fields rather t
 }
 ```
 
-Gateway currently emits **both** the old shared-contract fields (`render_type`, `audio_filename`) and worker-compatible `file_path`, `language`, `input_type`, `output_type`. Temporary Gateway mapping:
+Gateway **still emits extra compatibility fields**, but current merged workers do not use them; the following mapping is legacy-only and must be removed after agreement:
 
 | Upload render_type | Worker input_type | Worker output_type |
 | --- | --- | --- |
 | course | lecture | summary |
 | discussion | meeting | key_points |
 
-Renderer's actual policies are `summary`, `key_points`, `revision_questions`. Do not silently add `revision_questions` as public render_type or change worker mappings without team agreement. The renderer's `transcript.ready` event includes `transcript_path` relative to /workspace; its `document.ready` includes `document_path=renderer/<job_uuid>/result.md`, also relative. Gateway must validate job ID and safe fixed path, not trust arbitrary event paths.
+**Merged Renderer policies are now `course` and `discussion`.** `transcript.ready` carries `render_type`, while `document.ready` carries the common event envelope; both use deterministic job-ID paths on the shared volume. Gateway must never trust arbitrary event paths.
 
-**Existing integration gap:** Transcriber currently does not publish `job.status` STARTED/SUCCEEDED/RETRY_PENDING/FAILED. Renderer does. Therefore the Gateway cannot show reliable fine-grained TRANSCRIBING progress and terminal transcriber error until the Transcriber owner adds status publications. Keep this explicitly flagged in PR/acceptance tests, rather than pretending the end-to-end pipeline is complete.
+**Merged status contract:** Both Transcriber and Renderer now publish `job.status` STARTED, SUCCEEDED, RETRY_PENDING and FAILED. The remaining problem is Gateway transition ordering: it must not apply a stale same-stage FAILED message after a confirmed stage success. See root INTEGRATION_AUDIT.md.
 
 ## 6. End-to-end sequence
 
@@ -276,7 +276,7 @@ The SMTP task claims eligible jobs with `FOR UPDATE SKIP LOCKED` and `email_stat
 
 ## 10. Files, Compose and ownership
 
-All three app services mount `pipeline_work:/workspace`. Gateway stages `gateway/<uuid>/source.<ext>`, Transcriber currently writes `transcriber/<uuid>.txt` (using its configured `TRANSCRIBER_WORK_DIR`), Renderer writes `renderer/<uuid>/result.md`. Do not unilaterally change the Transcriber path without updating its producer/consumer and tests. Each event uses relative paths; validate all paths are within `WORKSPACE_DIR` and refuse symlink traversal.
+All three app services mount `pipeline_work:/workspace`. Gateway stages `gateway/<uuid>/source.<ext>`, merged Transcriber writes `transcriber/<uuid>/transcript.txt`, and merged Renderer writes `renderer/<uuid>/result.md`. Do not unilaterally change the Transcriber path without updating its producer/consumer and tests. Each event uses relative paths; validate all paths are within `WORKSPACE_DIR` and refuse symlink traversal.
 
 Keep existing Docker Compose env names (do not change secrets committed to source): `DATABASE_URL`, `RABBITMQ_URL`, `WORKSPACE_DIR`, `GATEWAY_WORK_DIR`, `JWT_SECRET_KEY`, `ALLOWED_ORIGINS`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_ADDRESS`. Gateway does not need `GROQ_API_KEY`; worker containers do. Build image using `services/gateway/Dockerfile`, run one Uvicorn worker. PostgreSQL and RabbitMQ have separate internal state volumes; those do not count as extra application workspace volumes.
 
@@ -288,7 +288,7 @@ Owners: Sofien = Gateway + its DB models/migrations/tests. Other collaborators =
 2. Apply/test migrations against a disposable PostgreSQL 17 DB. Validate the complete five-table schema, indexes and outbox uniqueness, including repeat-run idempotence and existing auth test compatibility.
 3. Test POST /jobs and GET /jobs/{id}: valid auth, CSRF, ownership, invalid files, 25 MiB cap, DB rollback, atomic staging, job+outbox transaction, actual JSON contract, file cleanup on failure.
 4. Test RabbitMQ 4 quorum topology **with the actual worker branches**; exact arguments/DLX bindings; publisher confirms + durable pending outbox replay after broker outage; late/duplicate events and DLQ.
-5. Complete missing Transcriber `job.status` **with its owner**, coordinate event schema and render-type mapping before merging. Do not edit other branches without coordination.
+5. Verify the now-implemented Transcriber `job.status` and shared render_type contract against a real broker; remove obsolete Gateway compatibility fields and reconcile the English-only language policy with frontend. Do not edit other branches without coordination.
 6. Test Renderer document.ready arrives before status: verify completed job and attachment; test malformed events and safe file-path validation.
 7. Test SMTP with Mailpit or equivalent test SMTP and controlled failures: one success, temporary errors, exhausted attempts, restart during SENDING, attachment present throughout retries and eventual cleanup.
 8. Run existing auth tests **unchanged**, plus new integration tests and `ruff check app tests`. Validate `alembic upgrade head`, `alembic check` (when supported), `docker build`, application boot and health endpoints.
@@ -316,4 +316,4 @@ python -m app.monitoring
 
 Auth endpoints/security remain intact, all migrations apply and match ORM, no public DB/broker route, one row/job, durable initial dispatch through outbox, status consumers update job row, stable downstream worker events, SMTP-only output, private monitoring counts, healthchecks pass, proper failure/retry behavior, no secrets in logs, real Postgres/RabbitMQ/SMTP tests green.
 
-**Current status as of this revision:** Code exists for API, broker and SMTP orchestration but has **not been demonstrated end-to-end with the live worker branches**. The missing Transcriber status publisher, signed-off worker contract, robust cleanup, deployment and comprehensive integration tests are genuine open work. Never state that the application is production-ready merely because it builds or the auth tests pass.
+**Current status as of this revision:** Code exists for API, broker and SMTP orchestration but has **not been demonstrated end-to-end with the live worker branches**. The Gateway status-transition ordering, obsolete compatibility fields, language mismatch, robust cleanup, deployment and comprehensive integration tests are genuine open work. Never state that the application is production-ready merely because it builds or the auth tests pass.
