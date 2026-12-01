@@ -1,0 +1,6 @@
+# Python package build metadata
+*.egg-info/
+
+# Build artifacts
+build/
+dist/
