@@ -9,6 +9,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.api.routes.auth import router as auth_router
+from app.api.routes.jobs import router as jobs_router
+from app.pipeline import GatewayPipeline
 from app.config import get_settings
 from app.db.session import create_database_engine, create_session_factory
 from app.middleware.cors import SettingsCORSMiddleware
@@ -43,10 +45,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     # RabbitMQ readiness will be implemented with broker integration.
     app.state.broker_ready = False
-
+    pipeline = GatewayPipeline(app)
+    pipeline.start()
     try:
         yield
     finally:
+        await pipeline.stop()
         await engine.dispose()
 
 
@@ -61,6 +65,7 @@ app.add_middleware(CSRFMiddleware)
 app.add_middleware(SettingsCORSMiddleware)
 
 app.include_router(auth_router)
+app.include_router(jobs_router)
 
 
 @app.get("/health/live", tags=["health"])

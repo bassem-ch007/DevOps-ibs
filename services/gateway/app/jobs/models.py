@@ -5,6 +5,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Integer,
     String,
     Uuid,
     func,
@@ -80,6 +81,12 @@ class Job(Base):
         server_default=func.now(),
         onupdate=func.now(),
     )
+    stage_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    email_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    email_error_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    email_claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_email_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    email_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
