@@ -2,7 +2,7 @@
 Updated 2026-12-02: initial .tf files are now present. The following require actual WSL/provider and Proxmox runtime verification, not just documentation.
 | ID | Required change | Proof |
 |---|---|---|
-| TF-01 | Create pinned provider/versions, variables, validation, Ubuntu VM resource and outputs | terraform validate / reviewed plan |
+| TF-01 | **HCL implementation committed** with provider =0.124.0, VM resource/variables/outputs; run `terraform init`, `fmt`, `validate` and reviewed plan on WSL | WSL command output pending |
 | TF-02 | Define cloud-init SSH key, guest agent, CPU/RAM/disk and bridge for actual Proxmox environment | VM boots; SSH works |
 | TF-03 | Keep state/provider credentials out of repo, use reviewed safe state workflow | .gitignore/secret scan |
 | TF-04 | Resolve resource capacity (~7.5GiB host reported); do not assume VM sizing fits | Before/after memory/CPU/disk data |
