@@ -1,0 +1,7 @@
+---
+- name: Deploy backend containers
+  hosts: app_servers
+  become: true
+  gather_facts: false
+  roles:
+    - app_deploy
