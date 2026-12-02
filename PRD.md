@@ -32,12 +32,12 @@ RabbitMQ existing event schema version 1 and compatibility fields are **preserve
 | Transcriber — `services/transcriber/` | [SERVICE_SPEC](services/transcriber/SERVICE_SPEC.md) | [CORRECTIONS](services/transcriber/CORRECTIONS.md) |
 | Renderer — `services/renderer/` | [SERVICE_SPEC](services/renderer/SERVICE_SPEC.md) | [CORRECTIONS](services/renderer/CORRECTIONS.md) |
 | Frontend — `frontend/` | [SERVICE_SPEC](frontend/SERVICE_SPEC.md) | [CORRECTIONS](frontend/CORRECTIONS.md) |
-| Compose/DevOps — `devops/deployment/` | [SYSTEM_SPEC](devops/deployment/SYSTEM_SPEC.md) | [CORRECTIONS](devops/deployment/CORRECTIONS.md) |
-| Terraform — `devops/infra/terraform/` | [SPEC](devops/infra/terraform/SPEC.md) | [CORRECTIONS](devops/infra/terraform/CORRECTIONS.md) |
-| Ansible — `devops/infra/ansible/` | [SPEC](devops/infra/ansible/SPEC.md) | [CORRECTIONS](devops/infra/ansible/CORRECTIONS.md) |
-| Nagios — `devops/infra/monitoring/` | [SPEC](devops/infra/monitoring/SPEC.md) | [CORRECTIONS](devops/infra/monitoring/CORRECTIONS.md) |
-| Jenkins / Docker Hub | [CICD](devops/deployment/CICD.md) | [Deployment corrections](devops/deployment/CORRECTIONS.md) |
-| Cross-system evidence | [Manual acceptance plan](devops/deployment/ACCEPTANCE.md) | [Shared wire contract](devops/deployment/EVENT_CONTRACT.md) |
+| Compose/DevOps — `devops/deployment/` | [Deployment files](devops/deployment/) | Implementation pending |
+| Terraform — `devops/infra/terraform/` | [Terraform files](devops/infra/terraform/) | WSL verification pending |
+| Ansible — `devops/infra/ansible/` | [Ansible directory](devops/infra/ansible/) | Not implemented yet |
+| Nagios — `devops/infra/monitoring/` | [Nagios directory](devops/infra/monitoring/) | Not implemented yet |
+| Jenkins / Docker Hub | Jenkins planned | Implementation pending |
+| Cross-system evidence | Manual acceptance pending | [Shared wire contract](devops/deployment/EVENT_CONTRACT.md) |
 
 ## Integration and ownership rules
 Each collaborator reads their own `SERVICE_SPEC.md`/`SPEC.md`, fixes items from `CORRECTIONS.md`, and coordinates changes to `devops/deployment/EVENT_CONTRACT.md` or Compose with other owners. Preserve existing auth, worker processing, user boundaries and the v1 wire fields; no unrelated refactoring. Work in feature branch; submit PR into main; never overwrite parallel changes. Specifications are target behavior, not evidence of tests passing.
@@ -46,6 +46,6 @@ Each collaborator reads their own `SERVICE_SPEC.md`/`SPEC.md`, fixes items from 
 Academic assignment explicitly mentions **Vagrant** and containerized frontend. Q30 chooses Terraform; Vagrant substitution requires instructor approval or a Vagrant demonstration. Frontend implementation remains incomplete and a frontend Docker artifact must be delivered or explicitly exempted. Other questionnaire questions (account password reset, audio duration, SHA file dedup, job list, cancellation, gRPC, backup RPO, UI framework) were **not** agreed; do not fabricate requirements.
 
 ## Definition of ready for DevOps work
-Gateway and workers meet their local correction specifications, canonical Compose is consistent, fresh Postgres init is implemented, and manually executed [acceptance tests](devops/deployment/ACCEPTANCE.md) demonstrate normal pipeline and fault recovery. Jenkins **only requires unit tests and successful Docker builds**, not automatic live Groq/Gmail integration tests. Never claim operational validation from markdown alone.
+Gateway and workers meet their local correction specifications, canonical Compose is consistent, fresh Postgres init is implemented, and manually executed manual acceptance tests demonstrate normal pipeline and fault recovery. Jenkins **only requires unit tests and successful Docker builds**, not automatic live Groq/Gmail integration tests. Never claim operational validation from markdown alone.
 
 **Notion approved reference:** [DevOps-ibs current PRD](https://app.notion.com/p/42950d342a3c817fa3cfc22576debb6c).
