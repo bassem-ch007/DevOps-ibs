@@ -63,7 +63,7 @@ async def test_render_queue_is_declared_so_transcript_ready_is_never_dropped():
 def test_stage_queues_share_the_same_arguments_except_their_dead_letter_queue():
     assert QUEUE_ARGUMENTS == {
         "x-queue-type": "quorum",
-        "x-delivery-limit": config.MAX_ATTEMPTS - 1,
+        "x-delivery-limit": 2,
         "x-dead-letter-exchange": "pipeline.dlx",
         "x-dead-letter-routing-key": "q.transcribe.dlq",
     }

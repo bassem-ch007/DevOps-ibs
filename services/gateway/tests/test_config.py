@@ -36,3 +36,21 @@ def test_session_lifetime_rejects_out_of_range_values(
 
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+
+
+def test_upload_limit_defaults_to_24_million_bytes(required_settings_env):
+    assert Settings(_env_file=None).max_upload_bytes == 24_000_000
+
+
+def test_upload_limit_cannot_exceed_the_project_limit(required_settings_env, monkeypatch):
+    monkeypatch.setenv("MAX_UPLOAD_BYTES", "24000001")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
+def test_smtp_credentials_are_optional_for_a_local_test_server(required_settings_env, monkeypatch):
+    monkeypatch.delenv("SMTP_USERNAME")
+    monkeypatch.delenv("SMTP_PASSWORD")
+    settings = Settings(_env_file=None)
+    assert settings.smtp_username == ""
+    assert settings.smtp_security == "auto"

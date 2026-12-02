@@ -56,7 +56,7 @@ def test_health_endpoints_and_workspace_creation(monkeypatch, tmp_path):
                 "status": "not_ready",
                 "checks": {
                     "database": "unavailable",
-                    "message_broker": "not_configured",
+                    "message_broker": "unavailable",
                 },
             }
 
@@ -66,24 +66,29 @@ def test_health_endpoints_and_workspace_creation(monkeypatch, tmp_path):
                 database_available,
             )
 
-            broker_not_ready = client.get("/health/ready")
-            assert broker_not_ready.status_code == 503
-            assert broker_not_ready.json() == {
-                "status": "not_ready",
+            # GW-08: a broker outage must not make the API unready (uploads go to the outbox).
+            broker_down = client.get("/health/ready")
+            assert broker_down.status_code == 200
+            assert broker_down.json() == {
+                "status": "ready",
                 "checks": {
                     "database": "ready",
-                    "message_broker": "not_configured",
+                    "message_broker": "unavailable",
                 },
             }
+
+            app.state.broker_ready = True
+            all_ready = client.get("/health/ready")
+            assert all_ready.status_code == 200
+            assert all_ready.json()["checks"]["message_broker"] == "ready"
     finally:
         get_settings.cache_clear()
+
 
 async def test_database_connection_success():
     connection = AsyncMock()
     engine = MagicMock()
-    engine.connect.return_value.__aenter__ = AsyncMock(
-        return_value=connection
-    )
+    engine.connect.return_value.__aenter__ = AsyncMock(return_value=connection)
     engine.connect.return_value.__aexit__ = AsyncMock(return_value=None)
 
     result = await check_database_connection(engine)

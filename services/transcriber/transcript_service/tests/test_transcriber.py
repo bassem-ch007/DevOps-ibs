@@ -6,8 +6,8 @@ import pytest
 from app.transcriber import FileTooLargeError, GroqTranscriber
 
 
-def make_transcriber(create_mock: AsyncMock, max_file_mb: float = 25) -> GroqTranscriber:
-    transcriber = GroqTranscriber(api_key="test-key", model="whisper-large-v3", max_file_mb=max_file_mb)
+def make_transcriber(create_mock: AsyncMock, max_file_bytes: int = 24_000_000) -> GroqTranscriber:
+    transcriber = GroqTranscriber(api_key="test-key", model="whisper-large-v3", max_file_bytes=max_file_bytes)
     transcriber._client.audio.transcriptions.create = create_mock
     return transcriber
 
@@ -52,7 +52,7 @@ async def test_file_over_the_limit_is_rejected_before_calling_groq(tmp_path):
     path = audio_file(tmp_path, size=2048)  # 2 KB
 
     with pytest.raises(FileTooLargeError, match="over the"):
-        await make_transcriber(create, max_file_mb=0.001).transcribe(path)  # ~1 KB limit
+        await make_transcriber(create, max_file_bytes=1000).transcribe(path)  # 1 KB limit
     create.assert_not_called()
 
 
@@ -60,4 +60,14 @@ async def test_file_under_the_limit_is_sent(tmp_path):
     create = AsyncMock(return_value=SimpleNamespace(text="ok"))
     path = audio_file(tmp_path, size=512)
 
-    assert await make_transcriber(create, max_file_mb=0.001).transcribe(path) == "ok"
+    assert await make_transcriber(create, max_file_bytes=1000).transcribe(path) == "ok"
+
+
+async def test_limit_is_24_million_bytes_exactly(tmp_path):
+    create = AsyncMock(return_value=SimpleNamespace(text="ok"))
+    exact = audio_file(tmp_path, name="exact.m4a", size=24_000_000)
+    over = audio_file(tmp_path, name="over.m4a", size=24_000_001)
+
+    assert await make_transcriber(create).transcribe(exact) == "ok"
+    with pytest.raises(FileTooLargeError):
+        await make_transcriber(create).transcribe(over)

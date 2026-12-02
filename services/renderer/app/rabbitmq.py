@@ -6,6 +6,10 @@ from app import config
 DLQ_ARGUMENTS = {"x-queue-type": "quorum"}
 
 
+# Fixed by the contract (docs/EVENT_CONTRACT.md) and identical in every service.
+DELIVERY_LIMIT = 2
+
+
 def queue_arguments(dead_letter_queue: str) -> dict:
     """Arguments shared by every stage queue (q.transcribe, q.render, q.delivery, q.status).
 
@@ -16,7 +20,7 @@ def queue_arguments(dead_letter_queue: str) -> dict:
     """
     return {
         "x-queue-type": "quorum",
-        "x-delivery-limit": config.MAX_ATTEMPTS - 1,
+        "x-delivery-limit": DELIVERY_LIMIT,
         "x-dead-letter-exchange": config.DEAD_LETTER_EXCHANGE,
         "x-dead-letter-routing-key": dead_letter_queue,
     }

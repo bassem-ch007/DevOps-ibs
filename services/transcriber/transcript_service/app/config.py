@@ -37,7 +37,8 @@ RABBITMQ_URL = _required("RABBITMQ_URL")
 # Transcription (English only, team decision 2026-12-01)
 TRANSCRIPTION_MODEL = os.getenv("TRANSCRIPTION_MODEL", "whisper-large-v3")
 TRANSCRIPTION_LANGUAGE = os.getenv("TRANSCRIPTION_LANGUAGE", "en")
-MAX_FILE_MB = float(os.getenv("MAX_FILE_MB", "25"))
+# Same limit as the gateway (24,000,000 decimal bytes); defense in depth.
+MAX_FILE_BYTES = int(os.getenv("MAX_FILE_BYTES", "24000000"))
 
 # Files (repo shared/contracts):
 # /workspace/gateway/<job_id>/<audio_filename> -> /workspace/transcriber/<job_id>/transcript.txt
