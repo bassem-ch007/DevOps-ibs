@@ -1,59 +1,61 @@
-# Terraform — Proxmox VM
+# Terraform — Proxmox VE
 
-Proxmox VE exposes an HTTPS REST API (port 8006). It does **not** have a built-in "Terraform API": Terraform uses the community `bpg/proxmox` provider to call that API and manage VM resources. Terraform runs on the **Proxmox host** (`lenovo-server`), not inside the VM.
+**Infrastructure:** Terraform `1.17.2` · `bpg/proxmox` `0.124.0` · Proxmox VE REST API
+
+Proxmox exposes an HTTPS REST API on port `8006`. Terraform uses the **BPG Proxmox provider** to interact with that API and create or manage virtual machines. Proxmox does not include a native Terraform API.
+
+## Architecture
 
 ```text
-Terraform CLI (on lenovo-server)
-  ├─ *.tf + terraform.tfvars: desired VM configuration
-  ├─ .proxmox.env: API endpoint, API token, CA trust
-  │      └── HTTPS → Proxmox REST API → clone/create/update VM 200
-  └─ ubuntu-admin.pub: SSH public key → cloud-init → devops user
-                                               ↑
-                                   SSH from Proxmox (Ansible private key)
+Terraform (lenovo-server)
+    │ HTTPS / API token / TLS certificate
+    ▼
+Proxmox VE REST API :8006
+    │ Clone Ubuntu cloud-init template 9000
+    ▼
+VM 200 — devops-ibs-app
+    │ Cloud-init: SSH public key for devops
+    ▼
+SSH / Ansible from lenovo-server
 ```
 
-## Files
+## Terraform files
 
-| File | Role | In Git? |
+| File | Responsibility |
+| --- | --- |
+| `versions.tf` | Terraform version and provider constraints |
+| `providers.tf` | Proxmox provider configuration |
+| `variables.tf` | Declared VM configuration inputs |
+| `terraform.tfvars.example` | Example VM settings (non-sensitive) |
+| `terraform.tfvars` | Active VM settings (not committed) |
+| `main.tf` | VM resource: clone, compute, storage, network, cloud-init |
+| `outputs.tf` | VM identifiers and SSH username |
+| `ubuntu-admin.pub` | SSH public key injected through cloud-init |
+| `.proxmox.env.example` | Empty environment-variable template |
+| `.proxmox.env` | Active API endpoint, token and TLS trust settings (not committed) |
+| `.terraform.lock.hcl` | Locked provider versions and checksums |
+| `terraform.tfstate` | State of Terraform-managed resources (not committed) |
+
+## Authentication
+
+| Channel | Credential or trust | Purpose |
 | --- | --- | --- |
-| `versions.tf` | Terraform and `bpg/proxmox` version constraints | Yes |
-| `providers.tf` | Proxmox provider declaration; reads API settings from environment | Yes |
-| `variables.tf` | Input variable definitions and validation | Yes |
-| `terraform.tfvars.example` | Non-secret, editable VM settings template | Yes |
-| `terraform.tfvars` | Actual VM ID, template, CPU, RAM, storage, bridge, username, public-key path | **No** |
-| `main.tf` | Clone, disk, networking, cloud-init and VM lifecycle | Yes |
-| `outputs.tf` | VM ID, name, node and SSH username | Yes |
-| `ubuntu-admin.pub` | VM login **public** key used by cloud-init; local operator file | Not required |
-| `.proxmox.env.example` | Credential environment **placeholders only** | Yes |
-| `.proxmox.env` | Real API token, endpoint and trusted CA path | **No** |
-| `.terraform.lock.hcl` | Provider versions and checksums | Yes (recommended) |
-| `.terraform/`, `*.tfstate`, `*.tfplan` | Installed provider, state and saved plans | **No** |
+| Terraform → Proxmox REST API | `PROXMOX_VE_API_TOKEN` | API authentication and VM management |
+| Terraform → Proxmox REST API | `SSL_CERT_FILE` → Proxmox CA PEM | Verify HTTPS certificate |
+| Proxmox → Ubuntu VM | `/root/.ssh/ansible-devops-ibs` (private key) | SSH and Ansible |
+| VM cloud-init | `ubuntu-admin.pub` (public key) | Authorize `devops` access |
 
-## Authentication and trust
+**API token and SSH keys serve different purposes.** The token authorizes VM management through Proxmox; the SSH key authorizes login to the guest. The CA PEM validates TLS and is not a secret credential.
 
-| Connection | Authentication / trust | Purpose |
-| --- | --- | --- |
-| Terraform → Proxmox API | `PROXMOX_VE_API_TOKEN`; TLS trust via `SSL_CERT_FILE` | Create and manage VMs |
-| Proxmox → Ubuntu VM | SSH private key `/root/.ssh/ansible-devops-ibs` matching the VM's authorized public key | SSH / Ansible access |
+## VM 200
 
-The Proxmox CA file (`/etc/pve/pve-root-ca.pem`) is a **certificate authority**, not a password or an API token. Terraform presents the API token for authentication while HTTPS verifies the API server certificate.
-
-## Local setup on lenovo-server
-
-```bash
-cd /opt/devops-ibs/terraform
-cp terraform.tfvars.example terraform.tfvars
-cp .proxmox.env.example .proxmox.env
-chmod 600 terraform.tfvars .proxmox.env
-# Edit placeholders locally; never paste real credentials into Git.
-# Copy the *public* SSH key (never the private key):
-cp /root/.ssh/ansible-devops-ibs.pub ubuntu-admin.pub
-source .proxmox.env
-terraform init
-terraform validate
-terraform plan
-```
-
-The existing VM is **200** and is protected from accidental destruction by `prevent_destroy`. Review the plan carefully before any `apply`. A new VM needs its own unique VM ID and its own Terraform resource/state strategy: changing `vm_id` in this configuration attempts to replace the existing managed resource, not add a second VM. Cloud-init SSH settings are intended primarily for first boot; changing them later does not guarantee an existing guest's `authorized_keys` is updated.
-
-Keep credentials and Terraform state on the controller, protected with root-only access. Do not copy WSL private keys to Proxmox.
+| Property | Value |
+| --- | --- |
+| Proxmox node | `lenovo-server` |
+| Template | `9000` — Ubuntu 24.04 cloud-init |
+| VM ID / name | `200` / `devops-ibs-app` |
+| CPU / RAM | 4 vCPUs / 4608 MiB |
+| Disk | 65 GiB, `local-lvm` |
+| Network | `vmbr0`, DHCP |
+| Guest user | `devops` |
+| SSH controller | Proxmox host / Ansible key |
