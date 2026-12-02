@@ -8,25 +8,21 @@
   ansible.builtin.assert:
     that:
       - cloudflare_compose.stat.exists | default(false)
-    fail_msg: Run deploy.yml first; cloudflared must join the Gateway's edge network.
+    fail_msg: Run deploy.yml first.
 
-- name: Read Cloudflare Tunnel token from controller
-  ansible.builtin.set_fact:
-    cloudflare_tunnel_token: "{{ lookup('ansible.builtin.file', cloudflare_token_source) | trim }}"
-  no_log: true
-
-- name: Require a non-empty Cloudflare Tunnel token
+- name: Require a Cloudflare Tunnel token from encrypted Vault
   ansible.builtin.assert:
     that:
-      - cloudflare_tunnel_token | length > 0
-    fail_msg: "Set the protected tunnel token file on the controller."
+      - vault_cloudflare_tunnel_token is defined
+      - vault_cloudflare_tunnel_token | length > 0
+    fail_msg: Provide vault_cloudflare_tunnel_token in the encrypted Vault file.
   no_log: true
 
-- name: Configure Cloudflare Tunnel token in runtime environment
+- name: Write Cloudflare Tunnel token to protected runtime environment
   ansible.builtin.lineinfile:
     path: "{{ app_runtime_dir }}/.env"
     regexp: '^CLOUDFLARE_TUNNEL_TOKEN='
-    line: "CLOUDFLARE_TUNNEL_TOKEN={{ cloudflare_tunnel_token }}"
+    line: "CLOUDFLARE_TUNNEL_TOKEN={{ vault_cloudflare_tunnel_token }}"
     create: false
     mode: "0600"
   no_log: true
@@ -42,7 +38,7 @@
     remove_orphans: false
     wait: false
 
-- name: Verify cloudflared container is running
+- name: Verify Cloudflare Tunnel connector is running
   ansible.builtin.command:
     cmd: docker compose --profile public ps --status running --services cloudflared
     chdir: "{{ app_runtime_dir }}"
@@ -53,4 +49,4 @@
   ansible.builtin.assert:
     that:
       - "'cloudflared' in cloudflared_running.stdout_lines"
-    fail_msg: Inspect cloudflared logs; connector is not running.
+    fail_msg: Inspect the cloudflared container logs.
