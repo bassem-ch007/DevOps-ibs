@@ -30,3 +30,20 @@
     group: root
     mode: "0600"
   no_log: true
+
+- name: Check optional controller-side Cloudflare token file
+  ansible.builtin.stat:
+    path: "{{ cloudflare_token_source }}"
+  delegate_to: localhost
+  become: false
+  register: app_cloudflare_token
+  no_log: true
+
+- name: Preserve Cloudflare token across application configuration runs
+  ansible.builtin.lineinfile:
+    path: "{{ app_runtime_dir }}/.env"
+    regexp: '^CLOUDFLARE_TUNNEL_TOKEN='
+    line: "CLOUDFLARE_TUNNEL_TOKEN={{ lookup('ansible.builtin.file', cloudflare_token_source) | trim }}"
+    mode: "0600"
+  when: app_cloudflare_token.stat.exists | default(false)
+  no_log: true
