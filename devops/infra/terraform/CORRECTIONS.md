@@ -1,5 +1,5 @@
 # Terraform — source gaps and work items
-Current merged tree: `devops/infra/terraform/README.md` and tfvars sample/description; no .tf resource implementation at static audit.
+Updated 2026-12-02: initial .tf files are now present. The following require actual WSL/provider and Proxmox runtime verification, not just documentation.
 | ID | Required change | Proof |
 |---|---|---|
 | TF-01 | Create pinned provider/versions, variables, validation, Ubuntu VM resource and outputs | terraform validate / reviewed plan |
