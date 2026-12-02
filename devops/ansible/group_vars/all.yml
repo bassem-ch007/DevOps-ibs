@@ -1,0 +1,10 @@
+---
+# Controller-side source assets are copied separately from the WSL checkout.
+app_root: /opt/devops-ibs
+app_runtime_dir: "{{ app_root }}/runtime"
+app_env_source: /opt/devops-ibs/secrets/app.env
+app_compose_source: "{{ playbook_dir }}/../deployment/compose.yaml"
+app_schema_source: /opt/devops-ibs/db-init/01_gateway_schema.sql
+cloudflare_token_source: /opt/devops-ibs/secrets/cloudflare-token
+# CI passes the complete source commit SHA with -e image_tag=<40-character SHA>.
+# Ansible refuses deployment without this value.
