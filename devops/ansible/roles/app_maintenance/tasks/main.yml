@@ -3,8 +3,8 @@
   ansible.builtin.assert:
     that:
       - maintenance_action is defined
-      - maintenance_action in ['status', 'restart']
-    fail_msg: "Specify maintenance_action=status or maintenance_action=restart. Rollback uses deploy.yml with an earlier image_tag."
+      - maintenance_action in ['status', 'restart', 'rollback']
+    fail_msg: "Specify maintenance_action=status, restart, or rollback."
 
 - name: Read Docker Compose service status
   ansible.builtin.command:
@@ -25,3 +25,19 @@
     chdir: "{{ app_runtime_dir }}"
   when: maintenance_action == 'restart'
   changed_when: true
+
+- name: Validate previous immutable tag for rollback
+  ansible.builtin.assert:
+    that:
+      - rollback_image_tag is defined
+      - rollback_image_tag is string
+      - rollback_image_tag is match('^[0-9a-f]{40}$')
+    fail_msg: "Rollback requires rollback_image_tag=<previous-full-commit-SHA>."
+  when: maintenance_action == 'rollback'
+
+- name: Deploy the previous published release
+  ansible.builtin.include_role:
+    name: app_deploy
+  vars:
+    image_tag: "{{ rollback_image_tag }}"
+  when: maintenance_action == 'rollback'
