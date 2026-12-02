@@ -1,0 +1,55 @@
+:root {
+  font-family: 'Inter', sans-serif;
+  color: #f8fafc;
+  background: #080b16;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  font-optical-sizing: auto;
+  font-weight: 400;
+
+  --color-bg: #080b16;
+  --color-surface: #101525;
+  --color-surface-raised: #151d31;
+  --color-border: rgba(148, 163, 184, 0.15);
+  --color-primary: #6366f1;
+  --color-cyan: #38bdf8;
+  --color-violet: #818cf8;
+  --color-text: #f8fafc;
+  --color-body: #cbd5e1;
+  --color-muted: #94a3b8;
+  --font-heading: 'Plus Jakarta Sans', sans-serif;
+  --font-body: 'Inter', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+::selection {
+  color: #fff;
+  background: rgba(99, 102, 241, 0.55);
+}
