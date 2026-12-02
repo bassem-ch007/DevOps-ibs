@@ -33,7 +33,7 @@ devops/
         └── CORRECTIONS.md
 ```
 ## Strict responsibility boundary
-- **Terraform:** Proxmox VM lifecycle from external admin workstation/Tailscale; provider pins, variables, state and outputs (implementation .tf not yet built). Do not manage Docker app resources inside Terraform.
+- **Terraform:** Proxmox VM lifecycle from external admin workstation/Tailscale; provider pins, variables, state and outputs (initial .tf files committed, WSL validation/apply pending). Do not manage Docker app resources inside Terraform.
 - **Ansible:** configure Ubuntu VM and Docker/Compose, Vault-protected secrets, Gateway/worker runtime, restricted monitoring credentials, deploy SHA-tagged images; idempotent.
 - **Jenkins:** mandatory unit tests + three successful Docker image builds, push approved Git commit SHA tags to Docker Hub, trigger Ansible deployment and rollback. Full pipeline tests remain manual.
 - **Compose:** only `devops/deployment/compose.yaml`; single Gateway/Transcriber/Renderer, PostgreSQL and RabbitMQ, optional cloudflared. Do not deploy `services/docker-compose.yaml` (legacy developer draft).
