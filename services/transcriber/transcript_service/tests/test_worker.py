@@ -205,3 +205,23 @@ async def test_logs_never_contain_the_transcript(workspace, event, caplog):
     caplog.set_level("INFO")
     await TranscriptionWorker(FakeTranscriber("very private words"), workspace, FakePublisher()).handle(event)
     assert "very private words" not in caplog.text
+
+
+async def test_empty_or_corrupt_transcript_is_transcribed_again(workspace, event):
+    folder = workspace.root / "transcriber" / str(event.job_id)
+    folder.mkdir(parents=True)
+    (folder / "transcript.txt").write_bytes(b"")
+    transcriber = FakeTranscriber("fresh text")
+
+    await TranscriptionWorker(transcriber, workspace, FakePublisher()).handle(event)
+
+    assert len(transcriber.calls) == 1
+    assert (folder / "transcript.txt").read_text(encoding="utf-8") == "fresh text"
+
+
+async def test_unsupported_audio_fails_permanently(workspace, event):
+    with pytest.raises(PermanentJobError) as info:
+        await TranscriptionWorker(FakeTranscriber(), workspace, FakePublisher()).handle(
+            event.model_copy(update={"audio_filename": "source.ogg"})
+        )
+    assert info.value.code == "UNSUPPORTED_AUDIO"

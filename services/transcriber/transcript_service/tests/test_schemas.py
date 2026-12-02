@@ -103,3 +103,17 @@ def test_job_status_event():
 def test_job_status_rejects_unknown_status():
     with pytest.raises(ValidationError):
         JobStatusEvent.for_job(uuid4(), "DONE")
+
+
+def test_gateway_compatibility_keys_are_accepted_and_ignored():
+    """docs/EVENT_CONTRACT.md: audio.ready also carries file_path, language, input_type, output_type."""
+    event = AudioReadyEvent.model_validate(
+        make_audio_event(
+            file_path="gateway/x/../../etc/passwd",
+            language="en",
+            input_type="lecture",
+            output_type="summary",
+        )
+    )
+    assert event.audio_filename == "source.m4a"
+    assert not hasattr(event, "file_path")

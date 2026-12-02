@@ -15,6 +15,14 @@ class AudioNotFoundError(FileNotFoundError):
     """The audio file named in the message does not exist."""
 
 
+class UnsupportedAudioError(ValueError):
+    """The audio file is not one of the formats the gateway is allowed to send."""
+
+
+# The gateway converts every upload to source.m4a; the four agreed formats stay accepted.
+AUDIO_EXTENSIONS = (".m4a", ".mp3", ".wav", ".flac")
+
+
 class Workspace:
     """Files shared with the other services, at the fixed per-job paths of the contract."""
 
@@ -32,6 +40,8 @@ class Workspace:
 
     def audio_file(self, job_id: UUID, audio_filename: str) -> Path:
         """/workspace/<audio_dir>/<job_id>/<audio_filename>, which the gateway staged."""
+        if not audio_filename.lower().endswith(AUDIO_EXTENSIONS):
+            raise UnsupportedAudioError(f"unsupported audio format: {audio_filename}")
         relative = f"{self.audio_dir}/{job_id}/{audio_filename}"
         path = self.resolve(relative)
         if not path.is_file():
@@ -44,6 +54,17 @@ class Workspace:
 
     def transcript_exists(self, job_id: UUID) -> bool:
         return self.resolve(self.transcript_path(job_id)).is_file()
+
+    def reusable_transcript(self, job_id: UUID) -> bool:
+        """True only for a complete transcript from an earlier attempt: a regular file
+        (not a symlink), non-empty and valid UTF-8. Anything else is transcribed again."""
+        path = self.resolve(self.transcript_path(job_id))
+        try:
+            if path.is_symlink() or not path.is_file() or path.stat().st_size == 0:
+                return False
+            return bool(path.read_text(encoding="utf-8").strip())
+        except (OSError, UnicodeDecodeError):
+            return False
 
     def write_transcript(self, job_id: UUID, text: str) -> str:
         """Writes the transcript atomically and returns its relative path.

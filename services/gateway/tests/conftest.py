@@ -9,6 +9,15 @@ from app.db.dependencies import get_db
 from app.main import app
 
 
+@pytest.fixture(autouse=True)
+def no_background_pipeline(monkeypatch):
+    """API tests never connect to RabbitMQ/SMTP; the pipeline has its own tests."""
+    from app.pipeline import GatewayPipeline
+
+    monkeypatch.setattr(GatewayPipeline, "start", lambda self: None)
+    monkeypatch.setattr(GatewayPipeline, "stop", AsyncMock())
+
+
 @pytest.fixture
 def api_client(tmp_path, monkeypatch) -> Generator[TestClient, None, None]:
     settings = Settings(
@@ -28,9 +37,7 @@ def api_client(tmp_path, monkeypatch) -> Generator[TestClient, None, None]:
     session_factory = MagicMock()
     session = MagicMock()
     session.rollback = AsyncMock()
-    session_factory.return_value.__aenter__ = AsyncMock(
-        return_value=session
-    )
+    session_factory.return_value.__aenter__ = AsyncMock(return_value=session)
     session_factory.return_value.__aexit__ = AsyncMock(return_value=None)
 
     async def override_get_db():

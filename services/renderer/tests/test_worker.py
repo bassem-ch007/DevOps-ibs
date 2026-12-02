@@ -209,3 +209,16 @@ async def test_logs_never_contain_the_transcript(workspace, caplog):
     caplog.set_level("INFO")
     await RenderWorker(FakeAgent(), workspace, FakePublisher()).handle(transcript_event())
     assert "Plants turn light into sugar." not in caplog.text
+
+
+async def test_truncated_document_is_rendered_again(workspace):
+    event = transcript_event()
+    folder = workspace.root / "renderer" / str(event.job_id)
+    folder.mkdir(parents=True)
+    (folder / "result.md").write_text("half a docu", encoding="utf-8")
+    agent = FakeAgent()
+
+    await RenderWorker(agent, workspace, FakePublisher()).handle(event)
+
+    assert len(agent.calls) == 1
+    assert document_file(workspace).read_text(encoding="utf-8") == "# Title\n"

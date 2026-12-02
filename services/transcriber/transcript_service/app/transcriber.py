@@ -16,17 +16,15 @@ class FileTooLargeError(ValueError):
 class GroqTranscriber:
     """Sends one audio file to Groq Whisper and returns its text."""
 
-    def __init__(self, api_key: str, model: str, max_file_mb: float = 25) -> None:
+    def __init__(self, api_key: str, model: str, max_file_bytes: int = 24_000_000) -> None:
         self._client = AsyncGroq(api_key=api_key)
         self._model = model
-        self._max_bytes = int(max_file_mb * 1024 * 1024)
+        self._max_bytes = max_file_bytes
 
     async def transcribe(self, path: Path, language: str | None = None) -> str:
         size = path.stat().st_size
         if size > self._max_bytes:
-            raise FileTooLargeError(
-                f"{path.name} is {size / 1024 / 1024:.1f} MB, over the {self._max_bytes / 1024 / 1024:.0f} MB limit"
-            )
+            raise FileTooLargeError(f"{path.name} is {size:,} bytes, over the {self._max_bytes:,} byte limit")
         data = await asyncio.to_thread(path.read_bytes)
         options = {"language": language} if language else {}
         result = await self._client.audio.transcriptions.create(

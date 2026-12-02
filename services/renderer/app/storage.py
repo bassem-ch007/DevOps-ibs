@@ -71,6 +71,17 @@ class Workspace:
     def document_exists(self, job_id: UUID) -> bool:
         return self.resolve(self.document_path(job_id)).is_file()
 
+    def reusable_document(self, job_id: UUID) -> bool:
+        """True only for a complete result.md from an earlier attempt: a regular file (not a
+        symlink), valid UTF-8, starting with the "# " title our renderer always writes."""
+        path = self.resolve(self.document_path(job_id))
+        try:
+            if path.is_symlink() or not path.is_file() or path.stat().st_size == 0:
+                return False
+            return path.read_text(encoding="utf-8").startswith("# ")
+        except (OSError, UnicodeDecodeError):
+            return False
+
     def write_document(self, job_id: UUID, markdown: str) -> str:
         """Writes the Markdown atomically and returns its relative path.
 

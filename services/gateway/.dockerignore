@@ -6,7 +6,6 @@ __pycache__
 .env
 .env.*
 !.env.example
-tests
 docs
-migrations
+postman
 .git

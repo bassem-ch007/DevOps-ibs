@@ -12,3 +12,15 @@
 | RN-08 accepted | Model defaults `openai/gpt-oss-120b`, English renderer | Keep model configurable, no changes mandated unless actual runtime proves issue | Manual Groq E2E |
 ## No feature creep
 No SQL or SMTP from Renderer; keep one worker, existing identity and shared volume; no new user-exposed output types.
+
+## Resolution (2026-12-02, Iyed / Claude Code)
+| ID | Done | Evidence |
+|---|---|---|
+| RN-01 | `Workspace.reusable_document`: regular file, not a symlink, UTF-8, starts with the `# ` title; otherwise the agent runs again | `test_only_a_complete_document_is_reusable`, `test_truncated_document_is_rendered_again` |
+| RN-02 | unchanged on the wire; Gateway uses stage/attempt ordering and a header for its own retries | gateway `test_state_machine.py` |
+| RN-03 | order unchanged; Gateway completes on a valid `document.ready` and ignores the late `SUCCEEDED` | live reordering handled |
+| RN-04 | `DELIVERY_LIMIT = 2` pinned, same as transcriber and Gateway | `test_rabbitmq.py`, live startup |
+| RN-05 | README updated: Gateway marks COMPLETED, its email supervisor sends later; no uid change asked of the Gateway | README |
+| RN-06 | behaviour preserved; 104 tests pass | `docker compose run --rm renderer-tests` |
+| RN-07 | after cleanup the transcript is gone: a late redelivery fails `TRANSCRIPT_NOT_FOUND`, ignored by the Gateway for a final job | gateway final-job guard |
+| RN-08 | unchanged | live Groq runs |
