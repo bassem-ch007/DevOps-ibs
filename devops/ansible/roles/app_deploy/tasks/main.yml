@@ -1,0 +1,111 @@
+---
+- name: Validate release image tag
+  ansible.builtin.assert:
+    that:
+      - image_tag is defined
+      - image_tag is string
+      - image_tag is match('^[0-9a-f]{40}$')
+    fail_msg: "Provide the full lowercase 40-character Git commit SHA as image_tag."
+
+- name: Check deployment inputs exist on the controller
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ app_compose_source }}"
+    - "{{ app_schema_source }}"
+  delegate_to: localhost
+  become: false
+  register: app_deployment_inputs
+
+- name: Require both Compose and Gateway schema inputs
+  ansible.builtin.assert:
+    that:
+      - app_deployment_inputs.results | map(attribute='stat.exists') | min
+    fail_msg: "Copy the production Compose file and Gateway db/init schema to the controller before deploying."
+
+- name: Verify application credentials exist on the VM
+  ansible.builtin.stat:
+    path: "{{ app_runtime_dir }}/.env"
+  register: app_remote_env
+
+- name: Require configured application credentials
+  ansible.builtin.assert:
+    that:
+      - app_remote_env.stat.exists | default(false)
+    fail_msg: Run configure.yml before deploy.yml.
+
+- name: Prepare PostgreSQL bootstrap SQL directory
+  ansible.builtin.file:
+    path: "{{ app_runtime_dir }}/db-init"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Deploy PostgreSQL bootstrap SQL
+  ansible.builtin.copy:
+    src: "{{ app_schema_source }}"
+    dest: "{{ app_runtime_dir }}/db-init/01_gateway_schema.sql"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Deploy production Compose configuration
+  ansible.builtin.copy:
+    src: "{{ app_compose_source }}"
+    dest: "{{ app_runtime_dir }}/compose.yaml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Select immutable release image tag
+  ansible.builtin.lineinfile:
+    path: "{{ app_runtime_dir }}/.env"
+    regexp: '^IMAGE_TAG='
+    line: "IMAGE_TAG={{ image_tag }}"
+    create: false
+    mode: "0600"
+  no_log: true
+
+- name: Validate generated Docker Compose configuration
+  ansible.builtin.command:
+    cmd: docker compose --env-file .env config --quiet
+    chdir: "{{ app_runtime_dir }}"
+  changed_when: false
+  no_log: true
+
+- name: Pull backend and infrastructure images
+  community.docker.docker_compose_v2_pull:
+    project_src: "{{ app_runtime_dir }}"
+    files:
+      - compose.yaml
+    policy: always
+
+- name: Converge backend Docker Compose stack
+  community.docker.docker_compose_v2:
+    project_src: "{{ app_runtime_dir }}"
+    files:
+      - compose.yaml
+    state: present
+    remove_orphans: false
+    wait: true
+    wait_timeout: 180
+
+- name: Check backend service containers are running
+  ansible.builtin.command:
+    cmd: docker compose ps --status running --services
+    chdir: "{{ app_runtime_dir }}"
+  register: app_running_services
+  changed_when: false
+
+- name: Require expected backend containers
+  ansible.builtin.assert:
+    that:
+      - item in app_running_services.stdout_lines
+    fail_msg: "Required container {{ item }} is not running."
+  loop:
+    - postgres
+    - rabbitmq
+    - gateway
+    - transcriber
+    - renderer
