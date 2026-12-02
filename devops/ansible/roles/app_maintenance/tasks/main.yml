@@ -1,0 +1,27 @@
+---
+- name: Restrict maintenance actions
+  ansible.builtin.assert:
+    that:
+      - maintenance_action is defined
+      - maintenance_action in ['status', 'restart']
+    fail_msg: "Specify maintenance_action=status or maintenance_action=restart. Rollback uses deploy.yml with an earlier image_tag."
+
+- name: Read Docker Compose service status
+  ansible.builtin.command:
+    cmd: docker compose ps
+    chdir: "{{ app_runtime_dir }}"
+  register: maintenance_status
+  changed_when: false
+  when: maintenance_action == 'status'
+
+- name: Show Docker Compose service status
+  ansible.builtin.debug:
+    var: maintenance_status.stdout_lines
+  when: maintenance_action == 'status'
+
+- name: Restart running backend services
+  ansible.builtin.command:
+    cmd: docker compose restart gateway transcriber renderer
+    chdir: "{{ app_runtime_dir }}"
+  when: maintenance_action == 'restart'
+  changed_when: true
