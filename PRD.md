@@ -34,8 +34,8 @@ RabbitMQ existing event schema version 1 and compatibility fields are **preserve
 | Frontend — `frontend/` | [SERVICE_SPEC](frontend/SERVICE_SPEC.md) | [CORRECTIONS](frontend/CORRECTIONS.md) |
 | Compose/DevOps — `devops/deployment/` | [Deployment files](devops/deployment/) | Implementation pending |
 | Terraform — `devops/infra/terraform/` | [Terraform files](devops/infra/terraform/) | WSL verification pending |
-| Ansible — `devops/infra/ansible/` | [Ansible directory](devops/infra/ansible/) | Not implemented yet |
-| Nagios — `devops/infra/monitoring/` | [Nagios directory](devops/infra/monitoring/) | Not implemented yet |
+| Ansible — `devops/infra/ansible/` | Ansible configuration (pending) | Not implemented yet |
+| Nagios — `devops/infra/monitoring/` | Nagios configuration (pending) | Not implemented yet |
 | Jenkins / Docker Hub | Jenkins planned | Implementation pending |
 | Cross-system evidence | Manual acceptance pending | [Shared wire contract](devops/deployment/EVENT_CONTRACT.md) |
 
