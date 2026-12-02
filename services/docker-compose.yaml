@@ -1,4 +1,4 @@
-# DevOps-ibs: 3 application containers (gateway, transcriber, renderer) + PostgreSQL and RabbitMQ.
+# DevOps-ibs: frontend (nginx) + 3 application containers (gateway, transcriber, renderer) + PostgreSQL and RabbitMQ.
 # All application containers mount ONE shared named volume at /workspace.
 # Secrets: root .env (compose variables) and gateway/.env (gateway settings). See gateway/README.md.
 name: devops-ibs
@@ -89,6 +89,28 @@ services:
       # Started, not healthy: uploads must keep working while the broker is down (outbox).
       rabbitmq:
         condition: service_started
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+  # Web app: React build served by nginx, which also forwards /api to the gateway.
+  # Open http://localhost:${FRONTEND_PORT:-3000} (this origin must be in the gateway's ALLOWED_ORIGINS).
+  frontend:
+    build:
+      context: ./frontend/frontend
+      args:
+        VITE_API_URL: /api
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3000}:8080"
+    networks:
+      - backend
+    depends_on:
+      - gateway
     security_opt:
       - no-new-privileges:true
     logging:
