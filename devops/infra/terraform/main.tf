@@ -1,5 +1,5 @@
 # One disposable-to-recreate *configuration* but protected against accidental
-# Terraform destroy/replacement. Terraform is run from WSL outside the guest.
+# Terraform destroy/replacement. Terraform runs on the Proxmox host outside the guest.
 #
 # Prerequisites:
 # - Template var.template_vm_id is already an Ubuntu cloud-init template.
@@ -9,7 +9,7 @@
 
 resource "proxmox_virtual_environment_vm" "app" {
   name        = var.vm_name
-  description = "DevOps-ibs application VM; managed by Terraform from WSL"
+  description = "DevOps-ibs application VM; managed by Terraform from Proxmox"
   node_name   = var.proxmox_node
   vm_id       = var.vm_id
 
