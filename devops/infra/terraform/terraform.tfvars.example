@@ -1,20 +1,16 @@
-# Non-secret defaults for Terraform running on the Proxmox host (lenovo-server).
-# Copy to terraform.tfvars and adjust locally. terraform.tfvars is gitignored.
-proxmox_node        = "lenovo-server"
-template_vm_id      = 9000
-vm_id               = 200
-vm_name             = "devops-ibs-app"
+# Blank template. Fill in all values before running Terraform.
+# Numbers use null; strings use "". This file is not deployable as-is.
 
-vm_cores            = 4
-vm_memory_mib       = 4608 # 4.5 GiB
-vm_disk_gib         = 65
+proxmox_node        = ""
+template_vm_id      = null
+vm_id               = null
+vm_name             = ""
 
-disk_storage        = "local-lvm"
-network_bridge      = "vmbr0"
-guest_username      = "devops"
+vm_cores            = null
+vm_memory_mib       = null
+vm_disk_gib         = null
 
-# File on lenovo-server: Proxmox/Ansible PUBLIC key (never the private key).
-ssh_public_key_path = "/opt/devops-ibs/terraform/ubuntu-admin.pub"
-
-# Confirm template 9000 is a cloud-init template with: qm config 9000
-# Guest networking uses DHCP on vmbr0; pin a lease on the router if needed.
+disk_storage        = ""
+network_bridge      = ""
+guest_username      = ""
+ssh_public_key_path = ""
