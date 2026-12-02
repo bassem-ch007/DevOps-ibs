@@ -1,0 +1,12 @@
+---
+# Example keys only. Copy the keys into the encrypted local Vault file.
+# Do not put real credentials in this tracked example.
+vault_dockerhub_namespace: ""
+vault_postgres_password: ""
+vault_rabbitmq_password: ""
+vault_jwt_secret_key: ""
+vault_groq_api_key: ""
+vault_smtp_username: ""
+vault_smtp_password: ""
+vault_smtp_from_address: ""
+vault_cloudflare_tunnel_token: ""
