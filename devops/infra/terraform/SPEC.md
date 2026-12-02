@@ -1,5 +1,5 @@
 # Terraform — Proxmox VM provisioning specification
-**Owner:** DevOps | **Status:** approved target, currently implementation missing. Related: [CORRECTIONS.md](CORRECTIONS.md), [Ansible](../ansible/SPEC.md), [deployment](../../deployment/SYSTEM_SPEC.md).
+**Owner:** DevOps | **Status:** initial Terraform .tf implementation committed (provider 0.124.0, Ubuntu template clone, VM settings); WSL init/validate/plan/apply and live Proxmox verification still pending. Related: [CORRECTIONS.md](CORRECTIONS.md), [Ansible](../ansible/SPEC.md), [deployment](../../deployment/SYSTEM_SPEC.md).
 ## Scope
 Provision exactly one Ubuntu VM via Proxmox API hosted on existing Lenovo Proxmox node. Terraform owns VM existence and infrastructure settings only (cloud-init image, VM ID/name, CPU/RAM/disk/network, SSH public key, guest agent), not Docker service installation, PostgreSQL schema or application deployment. Ansible configures inside guest after VM creation. Jenkins triggers reviewed release deployment rather than duplicating VM resource ownership.
 ## Existing planning inputs (not confirmed production values)
