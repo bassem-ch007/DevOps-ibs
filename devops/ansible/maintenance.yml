@@ -1,0 +1,7 @@
+---
+- name: Inspect or restart backend services
+  hosts: app_servers
+  become: true
+  gather_facts: false
+  roles:
+    - app_maintenance
