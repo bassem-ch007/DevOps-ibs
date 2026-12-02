@@ -1,0 +1,143 @@
+name: CI - Backend Tests, Build and Push
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Unit tests (offline mocks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Confirm service source code exists
+        shell: bash
+        run: |
+          for path in services/gateway/app services/renderer/app services/transcriber/transcript_service/app; do
+            if [ ! -d "$path" ]; then
+              echo "::error::Missing $path in this Git ref. Merge the service branch before publishing."
+              exit 1
+            fi
+          done
+
+      - name: Build Gateway test image
+        run: docker build --target test -t devops-ibs-gateway-test ./services/gateway
+
+      - name: Run Gateway tests
+        run: |
+          docker run --rm \
+            -e DATABASE_URL=postgresql+psycopg://test:test@localhost:5432/test \
+            -e RABBITMQ_URL=amqp://test:test@localhost:5672/test \
+            -e JWT_SECRET_KEY=0123456789abcdef0123456789abcdef \
+            -e SMTP_HOST=localhost \
+            -e SMTP_USERNAME=ci \
+            -e SMTP_PASSWORD=ci \
+            -e SMTP_FROM_ADDRESS=ci@example.com \
+            devops-ibs-gateway-test
+
+      - name: Build Renderer test image
+        run: docker build --target test -t devops-ibs-renderer-test ./services/renderer
+
+      - name: Run Renderer tests
+        run: |
+          docker run --rm \
+            -e GROQ_API_KEY=test-key \
+            -e RABBITMQ_URL=amqp://test:test@localhost:5672/test \
+            devops-ibs-renderer-test
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: services/transcriber/transcript_service/requirements-dev.txt
+
+      - name: Install Transcriber test dependencies
+        working-directory: services/transcriber/transcript_service
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Run Transcriber tests
+        working-directory: services/transcriber/transcript_service
+        env:
+          GROQ_API_KEY: test-key
+          RABBITMQ_URL: amqp://test:test@localhost:5672/test
+        run: python -m pytest -q
+
+  publish:
+    name: Publish immutable SHA-tagged images
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Docker Hub settings
+        shell: bash
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          DOCKERHUB_NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE }}
+        run: |
+          for key in DOCKERHUB_USERNAME DOCKERHUB_TOKEN DOCKERHUB_NAMESPACE; do
+            if [ -z "$(printenv "$key")" ]; then
+              echo "::error::Missing $key in GitHub secrets/variables"
+              exit 1
+            fi
+          done
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push Gateway
+        uses: docker/build-push-action@v6
+        with:
+          context: ./services/gateway
+          target: runtime
+          push: true
+          tags: ${{ vars.DOCKERHUB_NAMESPACE }}/devops-ibs-gateway:${{ github.sha }}
+          cache-from: type=gha,scope=gateway
+          cache-to: type=gha,mode=max,scope=gateway
+
+      - name: Build and push Transcriber
+        uses: docker/build-push-action@v6
+        with:
+          context: ./services/transcriber/transcript_service
+          push: true
+          tags: ${{ vars.DOCKERHUB_NAMESPACE }}/devops-ibs-transcriber:${{ github.sha }}
+          cache-from: type=gha,scope=transcriber
+          cache-to: type=gha,mode=max,scope=transcriber
+
+      - name: Build and push Renderer
+        uses: docker/build-push-action@v6
+        with:
+          context: ./services/renderer
+          target: runtime
+          push: true
+          tags: ${{ vars.DOCKERHUB_NAMESPACE }}/devops-ibs-renderer:${{ github.sha }}
+          cache-from: type=gha,scope=renderer
+          cache-to: type=gha,mode=max,scope=renderer
+
+      - name: Report release SHA
+        env:
+          NS: ${{ vars.DOCKERHUB_NAMESPACE }}
+          SHA: ${{ github.sha }}
+        run: |
+          {
+            echo "### Backend Docker images published"
+            echo "Release SHA: $SHA"
+            for service in gateway transcriber renderer; do
+              echo "$NS/devops-ibs-$service:$SHA"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
