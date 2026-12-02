@@ -1,0 +1,7 @@
+---
+- name: Configure application runtime and secrets
+  hosts: app_servers
+  become: true
+  gather_facts: false
+  roles:
+    - app_config
