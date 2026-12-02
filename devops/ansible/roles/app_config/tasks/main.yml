@@ -1,0 +1,32 @@
+---
+- name: Check for controller-side application secrets
+  ansible.builtin.stat:
+    path: "{{ app_env_source }}"
+  delegate_to: localhost
+  become: false
+  register: app_controller_env
+  no_log: true
+
+- name: Require local application environment file
+  ansible.builtin.assert:
+    that:
+      - app_controller_env.stat.exists | default(false)
+      - app_controller_env.stat.isreg | default(false)
+    fail_msg: "Create the root-protected application environment at {{ app_env_source }} on the Ansible controller."
+
+- name: Create protected application runtime directory
+  ansible.builtin.file:
+    path: "{{ app_runtime_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Install application runtime credentials
+  ansible.builtin.copy:
+    src: "{{ app_env_source }}"
+    dest: "{{ app_runtime_dir }}/.env"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
