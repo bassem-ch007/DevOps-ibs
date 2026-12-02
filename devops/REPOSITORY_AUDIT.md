@@ -28,7 +28,7 @@ Those comments should be updated by their owners later; they are not imports or 
 | Email | Gateway SMTP supervisor present; Gmail integration and post-SENT cleanup not verified |
 | Frontend | Scaffold and specifications; working UI/container not yet implemented |
 | CI/CD | Jenkinsfile and Docker Hub immutable-tag publish pipeline not yet implemented |
-| Terraform | Specifications and `terraform.tfvars.example`, but no `.tf` infrastructure resources; no VM provisioned |
+| Terraform | **2026-12-02 update:** `versions.tf`, `providers.tf`, `variables.tf`, `main.tf`, `outputs.tf` now committed; no WSL `init/validate/plan/apply` run or VM provisioned by this session |
 | Ansible | Specifications; no tested inventories/playbooks/roles or Vault integration |
 | Nagios | Specifications; no tested checks/configuration, aggregate views or monitoring users |
 | Legacy `services/docker-compose.yaml` | **Still tracked and incomplete**; deliberately untouched because it is collaborator implementation/config. Canonical deployment is solely `devops/deployment/compose.yaml`; retiring alternate requires owner-reviewed removal |
