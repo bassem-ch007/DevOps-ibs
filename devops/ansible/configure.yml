@@ -1,7 +1,9 @@
 ---
-- name: Configure application runtime and secrets
+- name: Configure application runtime from encrypted Vault
   hosts: app_servers
   become: true
   gather_facts: false
+  vars_files:
+    - /opt/devops-ibs/secrets/vault.yml
   roles:
     - app_config
