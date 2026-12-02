@@ -9,14 +9,12 @@
 | [Transcriber](services/transcriber/SERVICE_SPEC.md) | English Groq Whisper, audio.ready → transcript.ready | [Corrections](services/transcriber/CORRECTIONS.md) |
 | [Renderer](services/renderer/SERVICE_SPEC.md) | Groq text LLM, transcript.ready → document.ready | [Corrections](services/renderer/CORRECTIONS.md) |
 | [Frontend](frontend/SERVICE_SPEC.md) | Cookie login, upload, job+email status | [Corrections](frontend/CORRECTIONS.md) |
-| [Deployment](devops/deployment/SYSTEM_SPEC.md) | Single Compose, PostgreSQL, RabbitMQ, SMTP/Cloudflare, shared file volume | [Corrections](devops/deployment/CORRECTIONS.md) |
-| [Terraform](devops/infra/terraform/SPEC.md) | Proxmox Ubuntu VM provisioning | [Corrections](devops/infra/terraform/CORRECTIONS.md) |
-| [Ansible](devops/infra/ansible/SPEC.md) | Guest config, Docker and Vault | [Corrections](devops/infra/ansible/CORRECTIONS.md) |
-| [Nagios](devops/infra/monitoring/SPEC.md) | Read-only monitoring, alerts | [Corrections](devops/infra/monitoring/CORRECTIONS.md) |
+| [Deployment](devops/deployment/) | Single Compose, PostgreSQL, RabbitMQ, SMTP/Cloudflare, shared file volume | Pending integration work |
+| [Terraform](devops/infra/terraform/) | Proxmox Ubuntu VM provisioning | Provisioning validation pending |
+| Ansible (configuration pending) | Guest config, Docker and Vault | Not implemented yet |
+| Nagios (configuration pending) | Read-only monitoring, alerts | Not implemented yet |
 
-**Repository change audit:** [DevOps structure and code-preservation report](devops/REPOSITORY_AUDIT.md).
-
-**CI/CD:** [Jenkins and Docker Hub](devops/deployment/CICD.md) · **Manual acceptance:** [Deployment tests](devops/deployment/ACCEPTANCE.md) · **Wire contracts:** [Shared contracts](devops/deployment/EVENT_CONTRACT.md).
+**DevOps assets:** [Deployment](devops/deployment/) · [Terraform](devops/infra/terraform/) · [RabbitMQ event contract](devops/deployment/EVENT_CONTRACT.md). CI/CD and acceptance steps are coordinated during implementation; no tutorial files are stored under `devops/`.
 
 ## Quick technical summary
 1. Frontend on `app.lithoapp.online` authenticates with Gateway `api.lithoapp.online` (JWT Secure HttpOnly cookie), submits a single English .mp3/.wav/.m4a/.flac file ≤24,000,000 bytes, chooses course or discussion; Gateway responds 202 and maintains job status.
