@@ -1,0 +1,7 @@
+---
+- name: Activate Cloudflare Tunnel for the Gateway
+  hosts: app_servers
+  become: true
+  gather_facts: false
+  roles:
+    - cloudflared
