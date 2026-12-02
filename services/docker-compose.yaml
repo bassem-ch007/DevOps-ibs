@@ -1,32 +1,34 @@
-# DevOps-ibs: 3 application containers + infrastructure dependencies.
+# DevOps-ibs: 3 application containers (gateway, transcriber, renderer) + PostgreSQL and RabbitMQ.
 # All application containers mount ONE shared named volume at /workspace.
-# Application team implements gateway's RabbitMQ consumer and recovery logic.
+# Secrets: root .env (compose variables) and gateway/.env (gateway settings). See gateway/README.md.
 name: devops-ibs
 
 services:
-  # postgres:
-  #   image: postgres:17-alpine
-  #   restart: unless-stopped
-  #   environment:
-  #     POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB}
-  #     POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
-  #     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
-  #   volumes:
-  #     - postgres_data:/var/lib/postgresql/data
-  #   networks:
-  #     - backend
-  #   healthcheck:
-  #     test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
-  #     interval: 10s
-  #     timeout: 5s
-  #     retries: 8
-  #   security_opt:
-  #     - no-new-privileges:true
-  #   logging:
-  #     driver: json-file
-  #     options:
-  #       max-size: "5m"
-  #       max-file: "2"
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # Gateway schema, applied only when the data volume is created (no Alembic at runtime).
+      - ./gateway/db/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
 
   rabbitmq:
     image: rabbitmq:4-alpine
@@ -58,6 +60,66 @@ services:
         max-size: "5m"
         max-file: "2"
 
+  # Application 1 of 3: public API, PostgreSQL owner, outbox, q.status/q.delivery consumers, SMTP.
+  gateway:
+    build:
+      context: ./gateway
+      target: runtime
+    restart: unless-stopped
+    init: true
+    env_file:
+      - path: ./gateway/.env
+        required: true
+    environment:
+      # Built from the root .env so the credentials exist in one place only.
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      RABBITMQ_URL: ${RABBITMQ_URL:?Set RABBITMQ_URL}
+      WORKSPACE_DIR: /workspace
+      GATEWAY_WORK_DIR: /workspace/gateway
+      PYTHONUNBUFFERED: "1"
+    ports:
+      - "${GATEWAY_PORT:-8000}:8000"
+    volumes:
+      - pipeline_work:/workspace
+    networks:
+      - backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+      # Started, not healthy: uploads must keep working while the broker is down (outbox).
+      rabbitmq:
+        condition: service_started
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+  # Gateway tests (never started by "up"): docker compose run --rm gateway-tests
+  gateway-tests:
+    build:
+      context: ./gateway
+      target: test
+    profiles: ["test"]
+    volumes:
+      - ./gateway/app:/srv/gateway/app
+      - ./gateway/tests:/srv/gateway/tests
+    networks:
+      - backend
+
+  # Local SMTP catcher for testing email delivery without Gmail (web UI on port 8025).
+  # docker compose --profile mail up -d mailpit ; then SMTP_HOST=mailpit SMTP_PORT=1025 SMTP_SECURITY=none
+  mailpit:
+    image: axllent/mailpit:latest
+    profiles: ["mail"]
+    restart: unless-stopped
+    ports:
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+    networks:
+      - backend
+
   # Application 2 of 3: audio.ready -> transcript.ready.
   transcriber:
     build:
@@ -68,7 +130,6 @@ services:
     restart: unless-stopped
     init: true
     environment:
-      # DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       RABBITMQ_URL: ${RABBITMQ_URL:?Set RABBITMQ_URL}
       WORKSPACE_DIR: /workspace
       TRANSCRIBER_WORK_DIR: /workspace/transcriber
@@ -81,8 +142,6 @@ services:
     networks:
       - backend
     depends_on:
-      # postgres:
-      #   condition: service_healthy
       rabbitmq:
         condition: service_healthy
     security_opt:
@@ -93,6 +152,7 @@ services:
         max-size: "5m"
         max-file: "2"
   
+  # Application 3 of 3: transcript.ready -> document.ready.
   renderer:
     build:
       context: ./render
@@ -138,8 +198,6 @@ services:
     networks:
       - backend
 
-  # Application 3 of 3: transcript.ready -> document.ready.
-  
 networks:
   backend:
     driver: bridge

@@ -9,7 +9,7 @@ from aio_pika.exceptions import AMQPError
 from pydantic import BaseModel
 
 from app.schemas import AudioReadyEvent, JobStatus, JobStatusEvent, TranscriptReadyEvent
-from app.storage import AudioNotFoundError, UnsafePathError, Workspace
+from app.storage import AudioNotFoundError, UnsafePathError, UnsupportedAudioError, Workspace
 from app.transcriber import FileTooLargeError, Transcriber
 
 logger = logging.getLogger(__name__)
@@ -27,6 +27,7 @@ class PermanentJobError(Exception):
 PERMANENT_ERRORS: dict[type[Exception], str] = {
     AudioNotFoundError: "AUDIO_NOT_FOUND",
     UnsafePathError: "UNSAFE_PATH",
+    UnsupportedAudioError: "UNSUPPORTED_AUDIO",
     FileTooLargeError: "FILE_TOO_LARGE",
     groq.BadRequestError: "AUDIO_REJECTED",
     groq.UnprocessableEntityError: "AUDIO_REJECTED",
@@ -92,7 +93,7 @@ class TranscriptionWorker:
         await self.publish_status(event, "STARTED")
 
         try:
-            if self._workspace.transcript_exists(event.job_id):
+            if self._workspace.reusable_transcript(event.job_id):
                 # Same message delivered again (e.g. crash after writing): no second Groq call.
                 logger.info("transcript already exists, republishing", extra={**log, "stage": "duplicate"})
             else:

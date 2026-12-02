@@ -201,7 +201,7 @@ async def run(stop: asyncio.Event) -> None:
         exchange = await channel.get_exchange(config.PIPELINE_EXCHANGE)
 
         worker = TranscriptionWorker(
-            GroqTranscriber(config.GROQ_API_KEY, config.TRANSCRIPTION_MODEL, config.MAX_FILE_MB),
+            GroqTranscriber(config.GROQ_API_KEY, config.TRANSCRIPTION_MODEL, config.MAX_FILE_BYTES),
             Workspace(config.WORKSPACE_DIR, config.AUDIO_DIR, config.TRANSCRIPTS_DIR),
             RabbitPublisher(exchange),
             language=config.TRANSCRIPTION_LANGUAGE,

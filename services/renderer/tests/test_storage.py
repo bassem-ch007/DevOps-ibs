@@ -119,3 +119,18 @@ def test_failed_write_leaves_no_partial_or_temporary_file(workspace):
 def test_output_folder_is_configurable(tmp_path):
     job_id = uuid4()
     assert Workspace(tmp_path, output_dir="out").write_document(job_id, "x") == f"out/{job_id}/result.md"
+
+
+def test_only_a_complete_document_is_reusable(workspace):
+    job_id = uuid4()
+    assert not workspace.reusable_document(job_id)  # missing
+
+    folder = workspace.root / "renderer" / str(job_id)
+    folder.mkdir(parents=True)
+    path = folder / "result.md"
+    for broken in (b"", b"partial text without title", b"\xff\xfe\xfa"):
+        path.write_bytes(broken)
+        assert not workspace.reusable_document(job_id)
+
+    workspace.write_document(job_id, "# Title\n\nBody\n")
+    assert workspace.reusable_document(job_id)

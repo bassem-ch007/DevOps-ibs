@@ -103,7 +103,7 @@ class RenderWorker:
         await self.publish_status(event, "STARTED")
 
         try:
-            if self._workspace.document_exists(event.job_id):
+            if self._workspace.reusable_document(event.job_id):
                 # Same message delivered again (e.g. crash after writing): no second LLM call.
                 logger.info("document already exists, republishing", extra={**log, "stage": "duplicate"})
             else:

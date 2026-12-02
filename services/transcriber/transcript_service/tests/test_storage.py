@@ -96,3 +96,33 @@ def test_folders_are_configurable(tmp_path):
     workspace = Workspace(tmp_path, audio_dir="in", transcripts_dir="out")
     job_id = uuid4()
     assert workspace.write_transcript(job_id, "x") == f"out/{job_id}/transcript.txt"
+
+
+@pytest.mark.parametrize("name", ["source.m4a", "source.mp3", "source.wav", "source.flac"])
+def test_the_four_agreed_formats_are_accepted(workspace, name):
+    job_id = uuid4()
+    stage_audio(workspace, job_id, name)
+    assert workspace.audio_file(job_id, name).name == name
+
+
+@pytest.mark.parametrize("name", ["source.ogg", "source.webm", "source.txt"])
+def test_other_formats_are_refused(workspace, name):
+    from app.storage import UnsupportedAudioError
+
+    with pytest.raises(UnsupportedAudioError):
+        workspace.audio_file(uuid4(), name)
+
+
+def test_only_a_complete_transcript_is_reusable(workspace):
+    job_id = uuid4()
+    assert not workspace.reusable_transcript(job_id)  # missing
+
+    folder = workspace.root / "transcriber" / str(job_id)
+    folder.mkdir(parents=True)
+    path = folder / "transcript.txt"
+    for broken in (b"", b"   \n", b"\xff\xfe\xfa"):
+        path.write_bytes(broken)
+        assert not workspace.reusable_transcript(job_id)
+
+    workspace.write_transcript(job_id, "hello")
+    assert workspace.reusable_transcript(job_id)
