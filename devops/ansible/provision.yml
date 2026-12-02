@@ -1,0 +1,8 @@
+---
+- name: Provision Ubuntu application VM
+  hosts: app_servers
+  gather_facts: true
+  become: true
+
+  roles:
+    - base
