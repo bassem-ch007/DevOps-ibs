@@ -1,0 +1,21 @@
+---
+- name: Install essential Ubuntu dependencies
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - gnupg
+      - git
+      - python3
+      - python3-apt
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create application directory
+  ansible.builtin.file:
+    path: /opt/devops-ibs
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
