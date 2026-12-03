@@ -42,7 +42,11 @@ class Settings(BaseSettings):
 
     # Browser access
     allowed_origins: Annotated[list[str], NoDecode] = Field(
-        default_factory=lambda: ["https://app.lithoapp.online"]
+        default_factory=lambda: [
+            "https://app.lithoapp.online",
+            "https://lithoapp.online",
+            "https://www.lithoapp.online",
+        ]
     )
 
     # SMTP delivery (Gmail: smtp.gmail.com, 587, STARTTLS, dedicated App Password)
