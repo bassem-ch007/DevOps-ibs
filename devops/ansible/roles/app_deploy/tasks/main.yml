@@ -13,6 +13,67 @@
     app_selected_services: "{{ ['gateway', 'transcriber', 'renderer'] if (deploy_service | default('all')) == 'all' else [deploy_service] }}"
     app_compose_services: "{{ ['postgres', 'rabbitmq', 'gateway', 'transcriber', 'renderer'] if (deploy_service | default('all')) == 'all' else [deploy_service] }}"
 
+# "latest" is a selection mode, NOT a Docker tag. Resolve newest pushed
+# 40-character SHA from Docker Hub for each requested service.
+# Fail closed on incomplete tag pagination; never guess.
+- name: Query Docker Hub for published service SHA tags
+  ansible.builtin.uri:
+    url: "https://hub.docker.com/v2/repositories/{{ app_dockerhub_namespace }}/devops-ibs-{{ item }}/tags/?page_size=100"
+    method: GET
+    status_code: 200
+    return_content: true
+    timeout: 30
+  loop: "{{ app_selected_services }}"
+  delegate_to: localhost
+  become: false
+  register: app_dockerhub_tag_list
+  when: image_tag == 'latest'
+  changed_when: false
+
+- name: Require a complete Docker Hub tag listing
+  ansible.builtin.assert:
+    that:
+      - item.json.results is defined
+      - item.json.next is none
+    fail_msg: "Cannot safely identify newest published SHA for {{ item.item }}. Check Docker Hub API/pagination, or deploy an explicit SHA."
+  loop: "{{ app_dockerhub_tag_list.results | default([]) }}"
+  when: image_tag == 'latest'
+
+- name: Select newest published SHA tag per service
+  ansible.builtin.set_fact:
+    app_resolved_tags: >-
+      {{ app_resolved_tags | default({}) | combine({
+        item.item: (
+          item.json.results
+          | selectattr('name', 'match', '^[0-9a-f]{40}$')
+          | sort(attribute='last_updated', reverse=true)
+          | map(attribute='name')
+          | first
+          | default('')
+        )
+      }) }}
+  loop: "{{ app_dockerhub_tag_list.results | default([]) }}"
+  when: image_tag == 'latest'
+
+- name: Use supplied SHA for chosen services
+  ansible.builtin.set_fact:
+    app_resolved_tags: "{{ app_resolved_tags | default({}) | combine({ item: image_tag }) }}"
+  loop: "{{ app_selected_services }}"
+  when: image_tag != 'latest'
+
+- name: Require resolved immutable image tags
+  ansible.builtin.assert:
+    that:
+      - item in app_resolved_tags
+      - app_resolved_tags[item] is match('^[0-9a-f]{40}$')
+    fail_msg: "No published SHA tag was resolved for {{ item }}. Use an explicit SHA instead."
+  loop: "{{ app_selected_services }}"
+
+- name: Report resolved images
+  ansible.builtin.debug:
+    msg: "{{ app_dockerhub_namespace }}/devops-ibs-{{ item }}:{{ app_resolved_tags[item] }}"
+  loop: "{{ app_selected_services }}"
+
 - name: Check deployment inputs exist on the controller
   ansible.builtin.stat:
     path: "{{ item }}"
@@ -68,7 +129,7 @@
   ansible.builtin.lineinfile:
     path: "{{ app_runtime_dir }}/.env"
     regexp: "^{{ item | upper }}_IMAGE_TAG="
-    line: "{{ item | upper }}_IMAGE_TAG={{ image_tag }}"
+    line: "{{ item | upper }}_IMAGE_TAG={{ app_resolved_tags[item] }}"
     create: false
     mode: "0600"
   loop: "{{ app_selected_services }}"
@@ -81,7 +142,7 @@
   changed_when: false
   no_log: true
 
-- name: Pull only selected images (always refresh latest)
+- name: Pull only selected immutable SHA-tagged images
   community.docker.docker_compose_v2_pull:
     project_src: "{{ app_runtime_dir }}"
     files:

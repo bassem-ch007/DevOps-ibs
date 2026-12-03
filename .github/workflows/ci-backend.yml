@@ -97,7 +97,7 @@ jobs:
         run: python -m pytest -q
 
   publish:
-    name: Publish selected SHA and latest images
+    name: Publish selected SHA-tagged images
     needs: test
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -134,9 +134,7 @@ jobs:
           context: ./services/gateway
           target: runtime
           push: true
-          tags: |
-            ${{ vars.DOCKERHUB_NAMESPACE }}/devops-ibs-gateway:${{ github.sha }}
-            ${{ vars.DOCKERHUB_NAMESPACE }}/devops-ibs-gateway:latest
+          tags: ${{ vars.DOCKERHUB_NAMESPACE }}/devops-ibs-gateway:${{ github.sha }}
           cache-from: type=gha,scope=gateway
           cache-to: type=gha,mode=max,scope=gateway
 
@@ -146,9 +144,7 @@ jobs:
         with:
           context: ./services/transcriber/transcript_service
           push: true
-          tags: |
-            ${{ vars.DOCKERHUB_NAMESPACE }}/devops-ibs-transcriber:${{ github.sha }}
-            ${{ vars.DOCKERHUB_NAMESPACE }}/devops-ibs-transcriber:latest
+          tags: ${{ vars.DOCKERHUB_NAMESPACE }}/devops-ibs-transcriber:${{ github.sha }}
           cache-from: type=gha,scope=transcriber
           cache-to: type=gha,mode=max,scope=transcriber
 
@@ -159,9 +155,7 @@ jobs:
           context: ./services/renderer
           target: runtime
           push: true
-          tags: |
-            ${{ vars.DOCKERHUB_NAMESPACE }}/devops-ibs-renderer:${{ github.sha }}
-            ${{ vars.DOCKERHUB_NAMESPACE }}/devops-ibs-renderer:latest
+          tags: ${{ vars.DOCKERHUB_NAMESPACE }}/devops-ibs-renderer:${{ github.sha }}
           cache-from: type=gha,scope=renderer
           cache-to: type=gha,mode=max,scope=renderer
 
@@ -181,9 +175,8 @@ jobs:
             else
               services=("$SERVICE")
             fi
-            echo 'Each service is versioned independently. Ansible supports deploy_service=<name> image_tag=latest|<SHA>.'
+            echo 'Each service is versioned independently. Ansible resolves latest to a published SHA via Docker Hub API.'
             for service in "${services[@]}"; do
               echo "- $NS/devops-ibs-$service:$SHA"
-              echo "- $NS/devops-ibs-$service:latest"
             done
           } >> "$GITHUB_STEP_SUMMARY"
