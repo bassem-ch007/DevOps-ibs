@@ -1,11 +1,17 @@
 ---
-- name: Validate release image tag
+- name: Validate deployment selection and image tag
   ansible.builtin.assert:
     that:
+      - (deploy_service | default('all')) in ['all', 'gateway', 'transcriber', 'renderer']
       - image_tag is defined
       - image_tag is string
-      - image_tag is match('^[0-9a-f]{40}$')
-    fail_msg: "Provide the full lowercase 40-character Git commit SHA as image_tag."
+      - image_tag == 'latest' or image_tag is match('^[0-9a-f]{40}$')
+    fail_msg: "Choose deploy_service=all|gateway|transcriber|renderer and image_tag=latest or a full lowercase 40-character SHA."
+
+- name: Select only the requested services
+  ansible.builtin.set_fact:
+    app_selected_services: "{{ ['gateway', 'transcriber', 'renderer'] if (deploy_service | default('all')) == 'all' else [deploy_service] }}"
+    app_compose_services: "{{ ['postgres', 'rabbitmq', 'gateway', 'transcriber', 'renderer'] if (deploy_service | default('all')) == 'all' else [deploy_service] }}"
 
 - name: Check deployment inputs exist on the controller
   ansible.builtin.stat:
@@ -58,13 +64,14 @@
     group: root
     mode: "0644"
 
-- name: Select immutable release image tag
+- name: Set image tag only for requested application services
   ansible.builtin.lineinfile:
     path: "{{ app_runtime_dir }}/.env"
-    regexp: '^IMAGE_TAG='
-    line: "IMAGE_TAG={{ image_tag }}"
+    regexp: "^{{ item | upper }}_IMAGE_TAG="
+    line: "{{ item | upper }}_IMAGE_TAG={{ image_tag }}"
     create: false
     mode: "0600"
+  loop: "{{ app_selected_services }}"
   no_log: true
 
 - name: Validate generated Docker Compose configuration
@@ -74,18 +81,22 @@
   changed_when: false
   no_log: true
 
-- name: Pull backend and infrastructure images
+- name: Pull only selected images (always refresh latest)
   community.docker.docker_compose_v2_pull:
     project_src: "{{ app_runtime_dir }}"
     files:
       - compose.yaml
+    services: "{{ app_compose_services }}"
+    include_deps: false
     policy: always
 
-- name: Converge backend Docker Compose stack
+- name: Converge only the requested Docker Compose services
   community.docker.docker_compose_v2:
     project_src: "{{ app_runtime_dir }}"
     files:
       - compose.yaml
+    services: "{{ app_compose_services }}"
+    dependencies: "{{ (deploy_service | default('all')) == 'all' }}"
     state: present
     remove_orphans: false
     wait: true
