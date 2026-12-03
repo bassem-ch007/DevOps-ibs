@@ -1,5 +1,6 @@
 # DevOps-ibs production backend: Gateway, Transcriber, Renderer, PostgreSQL, RabbitMQ, optional Cloudflare Tunnel.
 # All application containers mount ONE shared named volume at /workspace.
+# Per-service tags override legacy IMAGE_TAG, letting deployments update one service at a time.
 name: devops-ibs
 
 services:
@@ -58,7 +59,7 @@ services:
   # Application 1 of 3: only application with PostgreSQL access.
   # Runs HTTP API, supervised RabbitMQ status/delivery consumers, SMTP, and internal publish retry.
   gateway:
-    image: ${DOCKERHUB_NAMESPACE:?Set DOCKERHUB_NAMESPACE}/devops-ibs-gateway:${IMAGE_TAG:?Set IMAGE_TAG}
+    image: ${DOCKERHUB_NAMESPACE:?Set DOCKERHUB_NAMESPACE}/devops-ibs-gateway:${GATEWAY_IMAGE_TAG:-${IMAGE_TAG:?Set IMAGE_TAG}}
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
     restart: unless-stopped
     init: true
@@ -109,7 +110,7 @@ services:
 
   # Application 2 of 3: audio.ready -> transcript.ready; no DB connection.
   transcriber:
-    image: ${DOCKERHUB_NAMESPACE:?Set DOCKERHUB_NAMESPACE}/devops-ibs-transcriber:${IMAGE_TAG:?Set IMAGE_TAG}
+    image: ${DOCKERHUB_NAMESPACE:?Set DOCKERHUB_NAMESPACE}/devops-ibs-transcriber:${TRANSCRIBER_IMAGE_TAG:-${IMAGE_TAG:?Set IMAGE_TAG}}
     command: ["python", "-m", "app.consumer"]
     restart: unless-stopped
     init: true
@@ -138,7 +139,7 @@ services:
 
   # Application 3 of 3: transcript.ready -> document.ready; no DB connection.
   renderer:
-    image: ${DOCKERHUB_NAMESPACE:?Set DOCKERHUB_NAMESPACE}/devops-ibs-renderer:${IMAGE_TAG:?Set IMAGE_TAG}
+    image: ${DOCKERHUB_NAMESPACE:?Set DOCKERHUB_NAMESPACE}/devops-ibs-renderer:${RENDERER_IMAGE_TAG:-${IMAGE_TAG:?Set IMAGE_TAG}}
     command: ["python", "-m", "app.consumer"]
     restart: unless-stopped
     init: true
