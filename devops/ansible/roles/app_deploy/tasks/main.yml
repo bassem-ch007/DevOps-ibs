@@ -13,6 +13,280 @@
     app_selected_services: "{{ ['gateway', 'transcriber', 'renderer'] if (deploy_service | default('all')) == 'all' else [deploy_service] }}"
     app_compose_services: "{{ ['postgres', 'rabbitmq', 'gateway', 'transcriber', 'renderer'] if (deploy_service | default('all')) == 'all' else [deploy_service] }}"
 
+# "latest" is a selection mode, NOT a Docker tag. Resolve the newest pushed
+# 40-character SHA from the public Docker Hub repository for each chosen service.
+# Fail closed if Docker Hub cannot be reached or the response is paginated:
+# never guess the latest image from an incomplete listing.
+- name: Query Docker Hub for published service SHA tags
+  ansible.builtin.uri:
+    url: "https://hub.docker.com/v2/repositories/{{ app_dockerhub_namespace }}/devops-ibs-{{ item }}/tags/?page_size=100"
+    method: GET
+    status_code: 200
+    return_content: true
+    timeout: 30
+  loop: "{{ app_selected_services }}"
+  delegate_to: localhost
+  become: false
+  register: app_dockerhub_tag_list
+  when: image_tag == 'latest'
+  changed_when: false
+
+- name: Require a complete Docker Hub tag listing
+  ansible.builtin.assert:
+    that:
+      - item.json.results is defined
+      - item.json.next is none
+    fail_msg: "Cannot safely identify newest published SHA for {{ item.item }}. Check Docker Hub API/pagination, or deploy an explicit SHA."
+  loop: "{{ app_dockerhub_tag_list.results | default([]) }}"
+  when: image_tag == 'latest'
+
+- name: Select newest published SHA tag per service
+  ansible.builtin.set_fact:
+    app_resolved_tags: >-
+      {{ app_resolved_tags | default({}) | combine({
+        item.item: (
+          item.json.results
+          | selectattr('name', 'match', '^[0-9a-f]{40}  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ app_compose_source }}"
+    - "{{ app_schema_source }}"
+  delegate_to: localhost
+  become: false
+  register: app_deployment_inputs
+
+- name: Require both Compose and Gateway schema inputs
+  ansible.builtin.assert:
+    that:
+      - app_deployment_inputs.results | map(attribute='stat.exists') | min
+    fail_msg: "Copy the production Compose file and Gateway db/init schema to the controller before deploying."
+
+- name: Verify application credentials exist on the VM
+  ansible.builtin.stat:
+    path: "{{ app_runtime_dir }}/.env"
+  register: app_remote_env
+
+- name: Require configured application credentials
+  ansible.builtin.assert:
+    that:
+      - app_remote_env.stat.exists | default(false)
+    fail_msg: Run configure.yml before deploy.yml.
+
+- name: Prepare PostgreSQL bootstrap SQL directory
+  ansible.builtin.file:
+    path: "{{ app_runtime_dir }}/db-init"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Deploy PostgreSQL bootstrap SQL
+  ansible.builtin.copy:
+    src: "{{ app_schema_source }}"
+    dest: "{{ app_runtime_dir }}/db-init/01_gateway_schema.sql"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Deploy production Compose configuration
+  ansible.builtin.copy:
+    src: "{{ app_compose_source }}"
+    dest: "{{ app_runtime_dir }}/compose.yaml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Set image tag only for requested application services
+  ansible.builtin.lineinfile:
+    path: "{{ app_runtime_dir }}/.env"
+    regexp: "^{{ item | upper }}_IMAGE_TAG="
+    line: "{{ item | upper }}_IMAGE_TAG={{ app_resolved_tags[item] }}"
+    create: false
+    mode: "0600"
+  loop: "{{ app_selected_services }}"
+  no_log: true
+
+- name: Validate generated Docker Compose configuration
+  ansible.builtin.command:
+    cmd: docker compose --env-file .env config --quiet
+    chdir: "{{ app_runtime_dir }}"
+  changed_when: false
+  no_log: true
+
+- name: Pull only selected immutable SHA-tagged images
+  community.docker.docker_compose_v2_pull:
+    project_src: "{{ app_runtime_dir }}"
+    files:
+      - compose.yaml
+    services: "{{ app_compose_services }}"
+    include_deps: false
+    policy: always
+
+- name: Converge only the requested Docker Compose services
+  community.docker.docker_compose_v2:
+    project_src: "{{ app_runtime_dir }}"
+    files:
+      - compose.yaml
+    services: "{{ app_compose_services }}"
+    dependencies: "{{ (deploy_service | default('all')) == 'all' }}"
+    state: present
+    remove_orphans: false
+    wait: true
+    wait_timeout: 180
+
+- name: Check backend service containers are running
+  ansible.builtin.command:
+    cmd: docker compose ps --status running --services
+    chdir: "{{ app_runtime_dir }}"
+  register: app_running_services
+  changed_when: false
+
+- name: Require expected backend containers
+  ansible.builtin.assert:
+    that:
+      - item in app_running_services.stdout_lines
+    fail_msg: "Required container {{ item }} is not running."
+  loop:
+    - postgres
+    - rabbitmq
+    - gateway
+    - transcriber
+    - renderer
+)
+          | sort(attribute='last_updated', reverse=true)
+          | map(attribute='name')
+          | first
+          | default('')
+        )
+      }) }}
+  loop: "{{ app_dockerhub_tag_list.results | default([]) }}"
+  when: image_tag == 'latest'
+
+- name: Use supplied SHA for chosen services
+  ansible.builtin.set_fact:
+    app_resolved_tags: "{{ app_resolved_tags | default({}) | combine({ item: image_tag }) }}"
+  loop: "{{ app_selected_services }}"
+  when: image_tag != 'latest'
+
+- name: Require resolved immutable image tags
+  ansible.builtin.assert:
+    that:
+      - item in app_resolved_tags
+      - app_resolved_tags[item] is match('^[0-9a-f]{40}  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ app_compose_source }}"
+    - "{{ app_schema_source }}"
+  delegate_to: localhost
+  become: false
+  register: app_deployment_inputs
+
+- name: Require both Compose and Gateway schema inputs
+  ansible.builtin.assert:
+    that:
+      - app_deployment_inputs.results | map(attribute='stat.exists') | min
+    fail_msg: "Copy the production Compose file and Gateway db/init schema to the controller before deploying."
+
+- name: Verify application credentials exist on the VM
+  ansible.builtin.stat:
+    path: "{{ app_runtime_dir }}/.env"
+  register: app_remote_env
+
+- name: Require configured application credentials
+  ansible.builtin.assert:
+    that:
+      - app_remote_env.stat.exists | default(false)
+    fail_msg: Run configure.yml before deploy.yml.
+
+- name: Prepare PostgreSQL bootstrap SQL directory
+  ansible.builtin.file:
+    path: "{{ app_runtime_dir }}/db-init"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Deploy PostgreSQL bootstrap SQL
+  ansible.builtin.copy:
+    src: "{{ app_schema_source }}"
+    dest: "{{ app_runtime_dir }}/db-init/01_gateway_schema.sql"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Deploy production Compose configuration
+  ansible.builtin.copy:
+    src: "{{ app_compose_source }}"
+    dest: "{{ app_runtime_dir }}/compose.yaml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Set image tag only for requested application services
+  ansible.builtin.lineinfile:
+    path: "{{ app_runtime_dir }}/.env"
+    regexp: "^{{ item | upper }}_IMAGE_TAG="
+    line: "{{ item | upper }}_IMAGE_TAG={{ image_tag }}"
+    create: false
+    mode: "0600"
+  loop: "{{ app_selected_services }}"
+  no_log: true
+
+- name: Validate generated Docker Compose configuration
+  ansible.builtin.command:
+    cmd: docker compose --env-file .env config --quiet
+    chdir: "{{ app_runtime_dir }}"
+  changed_when: false
+  no_log: true
+
+- name: Pull only selected images (always refresh latest)
+  community.docker.docker_compose_v2_pull:
+    project_src: "{{ app_runtime_dir }}"
+    files:
+      - compose.yaml
+    services: "{{ app_compose_services }}"
+    include_deps: false
+    policy: always
+
+- name: Converge only the requested Docker Compose services
+  community.docker.docker_compose_v2:
+    project_src: "{{ app_runtime_dir }}"
+    files:
+      - compose.yaml
+    services: "{{ app_compose_services }}"
+    dependencies: "{{ (deploy_service | default('all')) == 'all' }}"
+    state: present
+    remove_orphans: false
+    wait: true
+    wait_timeout: 180
+
+- name: Check backend service containers are running
+  ansible.builtin.command:
+    cmd: docker compose ps --status running --services
+    chdir: "{{ app_runtime_dir }}"
+  register: app_running_services
+  changed_when: false
+
+- name: Require expected backend containers
+  ansible.builtin.assert:
+    that:
+      - item in app_running_services.stdout_lines
+    fail_msg: "Required container {{ item }} is not running."
+  loop:
+    - postgres
+    - rabbitmq
+    - gateway
+    - transcriber
+    - renderer
+)
+    fail_msg: "No published SHA tag was resolved for {{ item }}. Use an explicit SHA instead."
+  loop: "{{ app_selected_services }}"
+
+- name: Report resolved images
+  ansible.builtin.debug:
+    msg: "{{ app_dockerhub_namespace }}/devops-ibs-{{ item }}:{{ app_resolved_tags[item] }}"
+  loop: "{{ app_selected_services }}"
+
 - name: Check deployment inputs exist on the controller
   ansible.builtin.stat:
     path: "{{ item }}"
