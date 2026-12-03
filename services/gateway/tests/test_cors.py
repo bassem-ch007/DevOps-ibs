@@ -1,8 +1,19 @@
-def test_preflight_accepts_trusted_origin(api_client):
+import pytest
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "https://app.lithoapp.online",
+        "https://lithoapp.online",
+        "https://www.lithoapp.online",
+    ],
+)
+def test_preflight_accepts_trusted_origin(api_client, origin):
     response = api_client.options(
         "/auth/login",
         headers={
-            "Origin": "https://app.lithoapp.online",
+            "Origin": origin,
             "Access-Control-Request-Method": "POST",
             "Access-Control-Request-Headers": "content-type,x-csrf-token",
         },
@@ -11,7 +22,7 @@ def test_preflight_accepts_trusted_origin(api_client):
     assert response.status_code == 200
     assert (
         response.headers["access-control-allow-origin"]
-        == "https://app.lithoapp.online"
+        == origin
     )
     assert response.headers["access-control-allow-credentials"] == "true"
     assert "POST" in response.headers["access-control-allow-methods"]
