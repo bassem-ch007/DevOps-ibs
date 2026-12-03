@@ -3,5 +3,8 @@ app_root: /opt/devops-ibs
 app_runtime_dir: "{{ app_root }}/runtime"
 app_compose_source: "{{ playbook_dir }}/../deployment/compose.yaml"
 app_schema_source: /opt/devops-ibs/db-init/01_gateway_schema.sql
-# CD: deploy_service=all|gateway|transcriber|renderer and image_tag=latest|full lowercase SHA.
-# Per-service tags override the legacy IMAGE_TAG fallback; existing releases remain pinned.
+# Public Docker Hub namespace used by the deployment's SHA-tag discovery.
+app_dockerhub_namespace: bassem00
+# CD: deploy_service=all|gateway|transcriber|renderer and image_tag=latest|SHA.
+# "latest" resolves the newest published 40-character SHA tag on Docker Hub;
+# no mutable :latest image tag is required. Other service tags stay pinned.
