@@ -97,8 +97,9 @@ jobs:
         run: python -m pytest -q
 
   publish:
-    name: Publish selected SHA-tagged images
+    name: Publish selected SHA and latest images
     needs: test
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
@@ -133,7 +134,9 @@ jobs:
           context: ./services/gateway
           target: runtime
           push: true
-          tags: ${{ vars.DOCKERHUB_NAMESPACE }}/devops-ibs-gateway:${{ github.sha }}
+          tags: |
+            ${{ vars.DOCKERHUB_NAMESPACE }}/devops-ibs-gateway:${{ github.sha }}
+            ${{ vars.DOCKERHUB_NAMESPACE }}/devops-ibs-gateway:latest
           cache-from: type=gha,scope=gateway
           cache-to: type=gha,mode=max,scope=gateway
 
@@ -143,7 +146,9 @@ jobs:
         with:
           context: ./services/transcriber/transcript_service
           push: true
-          tags: ${{ vars.DOCKERHUB_NAMESPACE }}/devops-ibs-transcriber:${{ github.sha }}
+          tags: |
+            ${{ vars.DOCKERHUB_NAMESPACE }}/devops-ibs-transcriber:${{ github.sha }}
+            ${{ vars.DOCKERHUB_NAMESPACE }}/devops-ibs-transcriber:latest
           cache-from: type=gha,scope=transcriber
           cache-to: type=gha,mode=max,scope=transcriber
 
@@ -154,7 +159,9 @@ jobs:
           context: ./services/renderer
           target: runtime
           push: true
-          tags: ${{ vars.DOCKERHUB_NAMESPACE }}/devops-ibs-renderer:${{ github.sha }}
+          tags: |
+            ${{ vars.DOCKERHUB_NAMESPACE }}/devops-ibs-renderer:${{ github.sha }}
+            ${{ vars.DOCKERHUB_NAMESPACE }}/devops-ibs-renderer:latest
           cache-from: type=gha,scope=renderer
           cache-to: type=gha,mode=max,scope=renderer
 
@@ -171,13 +178,12 @@ jobs:
             echo "Commit SHA: $SHA"
             if [ "$SERVICE" = 'all' ]; then
               services=(gateway transcriber renderer)
-              echo 'Complete release: all three images share one SHA tag.'
             else
               services=("$SERVICE")
-              echo 'Partial publish: Ansible CD currently requires all three images tagged with the same SHA.'
-              echo 'Select all to publish a complete deployable release.'
             fi
+            echo 'Each service is versioned independently. Ansible supports deploy_service=<name> image_tag=latest|<SHA>.'
             for service in "${services[@]}"; do
               echo "- $NS/devops-ibs-$service:$SHA"
+              echo "- $NS/devops-ibs-$service:latest"
             done
           } >> "$GITHUB_STEP_SUMMARY"

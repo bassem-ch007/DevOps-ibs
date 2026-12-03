@@ -35,6 +35,18 @@
     group: root
     mode: "0700"
 
+- name: Check for existing runtime environment before updating credentials
+  ansible.builtin.stat:
+    path: "{{ app_runtime_dir }}/.env"
+  register: app_existing_env_stat
+
+- name: Preserve deployed image selections while refreshing credentials
+  ansible.builtin.slurp:
+    src: "{{ app_runtime_dir }}/.env"
+  register: app_existing_env
+  when: app_existing_env_stat.stat.exists
+  no_log: true
+
 - name: Render production application environment
   ansible.builtin.template:
     src: app.env.j2
