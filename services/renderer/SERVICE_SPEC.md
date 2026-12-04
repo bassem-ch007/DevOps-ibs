@@ -1,5 +1,7 @@
+> **Scope note (2026-12-04):** Approved renderer policy/acceptance targets. Refer to [worker README](README.md), [shared wire contract](../../devops/deployment/EVENT_CONTRACT.md) and [release runbook](../../docs/operations/RELEASES.md) for the implemented deployment. A design target is not automatically evidence of passing runtime tests.
+
 # Renderer — authoritative service specification
-**Approved target, not automatically implemented.** Code `app/`, policies `app/policies.py`, RabbitMQ consumer `app/consumer.py`, Dockerfile in this directory. Read [CORRECTIONS.md](CORRECTIONS.md), [Gateway](../gateway/SERVICE_SPEC.md), [Transcriber](../transcriber/SERVICE_SPEC.md).
+**Approved target, not automatically implemented.** Code `app/`, policies `app/policies.py`, RabbitMQ consumer `app/consumer.py`, Dockerfile in this directory. Read [CORRECTIONS.md](CORRECTIONS.md), [Gateway](../gateway/README.md), [Transcriber](../transcriber/SERVICE_SPEC.md).
 ## Purpose
 Convert an existing English transcript from Groq Whisper to structured English Markdown using existing Groq LLM/LangChain agent (configured `openai/gpt-oss-120b`) and server-owned `course` or `discussion` policies. Publish `document.ready` and `job.status` through RabbitMQ. No SQL, JWT, public HTTP, file download, SMTP or prompt supplied by user.
 ## Inputs
@@ -17,6 +19,6 @@ Maintain established behavior in `app/policies.py`; `course` gives lecture/cours
 ## Reliability, security, runtime
 Exchange pipeline.events topic, DLX pipeline.dlx direct, four quorum main queues and DLQs shared across services, x-delivery-limit=2. Publisher confirms, persistent messages, at-least-once, strict idempotency, validated file reuse and safe paths. Do not regenerate files on late redelivery after email cleanup; coordinate terminal replay safeguard. One runtime container, existing UID1000, shared pipeline_work volume; safe logs without transcript/Markdown or keys.
 ## Acceptance
-Unit tests for both policies, malformed transcript, length limits, agent failures, retries/final status, prefetch/queue equivalence, file reuse, replay and writing. Manual E2E confirms Gateway eventually records SUCCEEDED/COMPLETED, Gmail SENT, cleanup and out-of-order protections. See [../../devops/deployment/ACCEPTANCE.md](../../devops/deployment/ACCEPTANCE.md).
+Unit tests for both policies, malformed transcript, length limits, agent failures, retries/final status, prefetch/queue equivalence, file reuse, replay and writing. Manual E2E confirms Gateway eventually records SUCCEEDED/COMPLETED, Gmail SENT, cleanup and out-of-order protections. See [release acceptance guidance](../../docs/operations/RELEASES.md).
 ## Not approved
 New render types, non-English results, direct frontend downloads, independent email worker, gRPC or database connections.

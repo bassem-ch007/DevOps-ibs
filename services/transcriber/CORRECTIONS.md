@@ -1,3 +1,5 @@
+> **Historical correction log.** For how the Transcriber is deployed now, read the [current worker README](transcript_service/README.md), [event contract](../../devops/deployment/EVENT_CONTRACT.md) and [operations guide](../../docs/operations/RELEASES.md). Corrections below record team review decisions rather than the result of a new live test.
+
 # Transcriber — correction and integration guide
 **Review:** merged main code, 2026-12-02; changes below NOT yet implemented. Detailed target: [SERVICE_SPEC.md](SERVICE_SPEC.md).
 | ID | Code/doc evidence | Action / expected | Test |

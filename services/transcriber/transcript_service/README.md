@@ -1,3 +1,5 @@
+> **Current deployment orientation (2026-12-04):** This is the detailed *worker implementation guide*. The canonical cross-service contract is [devops/deployment/EVENT_CONTRACT.md](../../../devops/deployment/EVENT_CONTRACT.md), not the retired shared/contracts directory. Production uses **SHA-tagged Docker Hub images** and [Ansible service-specific deployment](../../../devops/ansible/README.md) on VM 200. Local examples below may describe an older Compose layout; do not run them against production. See [runtime sequence](../../../docs/architecture/INTEGRATION.md).
+
 # transcript_service — transcriber worker
 
 Part of the DevOps-ibs pipeline. This service is a **RabbitMQ worker** (no HTTP server): it takes the audio file the gateway staged, transcribes it with **Groq Whisper** (English), saves the transcript in the shared workspace, tells the renderer it is ready and reports the job's progress to the gateway.
@@ -8,7 +10,7 @@ gateway ──audio.ready──▶ [ q.transcribe ] ──▶ transcriber ──
      /workspace/gateway/<job_id>/source.<ext> ──read──┘──write──▶ /workspace/transcriber/<job_id>/transcript.txt
 ```
 
-Requirements: the repo's `shared/contracts` (Notion: "answer sofien"), the Notion pages **PRD > Chatgpt PRD** (reference) and **claude PRD**, and the **Description** page. Team decisions (2026-12-01): the transcriber uses **no database** (only the gateway has one), and the pipeline is **English only**.
+Canonical deployment-wide wire contract: [EVENT_CONTRACT.md](../../../devops/deployment/EVENT_CONTRACT.md). Team decisions (2026-12-01) are preserved below as historical context. Team decisions (2026-12-01): the transcriber uses **no database** (only the gateway has one), and the pipeline is **English only**.
 
 ## Messages
 
@@ -266,7 +268,7 @@ The script ([scripts/send_test_job.py](scripts/send_test_job.py)) runs inside th
 
 ## Troubleshooting
 
-- **RabbitMQ crashes with `Error when reading /var/lib/rabbitmq/.erlang.cookie: eacces`.** Something ran `rabbitmq-diagnostics` (or `rabbitmqctl`) as root before the server had created its cookie, so the cookie was created as root and the server (user `rabbitmq`) cannot read it. The compose file runs the RabbitMQ service with `user: rabbitmq` to prevent it; when using `docker exec` by hand, add `-u rabbitmq`. If a volume already has a root-owned cookie, remove that volume (`docker compose down -v` deletes **all** compose volumes) or fix its owner.
+- **RabbitMQ crashes with `Error when reading /var/lib/rabbitmq/.erlang.cookie: eacces`.** Something ran `rabbitmq-diagnostics` (or `rabbitmqctl`) as root before the server had created its cookie, so the cookie was created as root and the server (user `rabbitmq`) cannot read it. The compose file runs the RabbitMQ service with `user: rabbitmq` to prevent it; when using `docker exec` by hand, add `-u rabbitmq`. If a volume already has a root-owned cookie, remove that volume (**never use `docker compose down -v` on production**: it deletes **all** Compose named volumes) or fix its owner.
 - **Messages land in `q.transcribe.dlq` straight away.** Probably the old message format (`file_path`, `language`, ...). The contract now uses `render_type` and `audio_filename`.
 
 ## Known limitations
