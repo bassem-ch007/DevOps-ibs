@@ -1,5 +1,7 @@
+> **Scope note (2026-12-04):** Approved requirements and acceptance criteria, **not an operator runbook**. For checked-in runtime behavior see [worker README](transcript_service/README.md), [RabbitMQ event contract](../../devops/deployment/EVENT_CONTRACT.md), and [manual CD](../../docs/operations/RELEASES.md). These sources distinguish what is implemented from historical acceptance goals.
+
 # Transcriber — authoritative service specification
-**Approved target, not proof of integration.** Implementation lives at `transcript_service/app/`; Dockerfile at `transcript_service/Dockerfile`. See [CORRECTIONS.md](CORRECTIONS.md), [Renderer](../renderer/SERVICE_SPEC.md), [Gateway](../gateway/SERVICE_SPEC.md), [shared contracts](../../devops/deployment/EVENT_CONTRACT.md).
+**Approved target, not proof of integration.** Implementation lives at `transcript_service/app/`; Dockerfile at `transcript_service/Dockerfile`. See [CORRECTIONS.md](CORRECTIONS.md), [Renderer](../renderer/SERVICE_SPEC.md), [Gateway](../gateway/README.md), [shared contracts](../../devops/deployment/EVENT_CONTRACT.md).
 ## Responsibility
 Consume `audio.ready` from RabbitMQ, transcribe existing English audio with Groq Whisper (`whisper-large-v3` currently configured), atomically save UTF-8 transcript and publish `transcript.ready` for Renderer and `job.status` for Gateway. **No PostgreSQL credentials, HTTP server, user JWT, SMTP, UI, or direct Renderer API.**
 ## Inbound contract
