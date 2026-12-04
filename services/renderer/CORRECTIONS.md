@@ -1,3 +1,5 @@
+> **Historical correction log.** Renderer behavior is documented in the [current worker README](README.md), [event contract](../../devops/deployment/EVENT_CONTRACT.md), and [manual release runbook](../../docs/operations/RELEASES.md). The notes below are implementation review history and should not be interpreted as an operator deployment checklist.
+
 # Renderer — corrections against approved requirements
 **Code audit:** merged main, 2026-12-02; tasks below NOT yet applied. [SERVICE_SPEC.md](SERVICE_SPEC.md) defines target.
 | ID | Current observation | Required correction/validation | Acceptance |
