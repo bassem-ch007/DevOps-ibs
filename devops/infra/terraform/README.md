@@ -59,3 +59,28 @@ SSH / Ansible from lenovo-server
 | Network | `vmbr0`, DHCP |
 | Guest user | `devops` |
 | SSH controller | Proxmox host / Ansible key |
+
+
+## How this fits the implemented release flow
+
+Terraform is **infrastructure provisioning**, not application CD. The Proxmox host is the controller; the <code>bpg/proxmox</code> provider calls the HTTPS API to clone the pre-existing Ubuntu cloud-init template into VM 200. Terraform state, API token and local credentials must stay out of Git.
+
+~~~mermaid
+flowchart LR
+  TF[Terraform on Proxmox] --> API[Proxmox REST API :8006]
+  API --> VM[Ubuntu VM 200]
+  AN[Ansible on Proxmox] -->|SSH as devops| VM
+  VM --> DC[Docker Compose services]
+~~~
+
+The resource in [main.tf](main.tf) has <code>prevent_destroy = true</code>, <code>reboot_after_update = false</code> and <code>on_boot = false</code>; do not assume it can be safely destroyed/recreated by a deployment. Infrastructure changes require explicit review and a <code>terraform plan</code>; no GitHub Actions workflow currently runs Terraform. On the existing VM, use [Ansible](../../ansible/README.md) for guest configuration and [release operations](../../../docs/operations/RELEASES.md) for targeted container deployment.
+
+**Read-only checks from the Terraform working directory (after local credentials are set):**
+
+~~~bash
+terraform version
+terraform validate
+terraform plan
+~~~
+
+Do not run <code>terraform apply</code> as a routine Gateway image update. The VM settings shown above are the Terraform configuration baseline; inspect the Proxmox console or state before making live-hardware claims.
