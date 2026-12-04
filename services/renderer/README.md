@@ -1,3 +1,5 @@
+> **Current deployment orientation (2026-12-04):** This is the renderer *implementation and message guide*. The active system has one renderer worker running in the backend-only Docker network on VM 200, deployed as a **SHA-tagged Docker Hub image** by [manual Ansible CD](../../devops/ansible/README.md). The authoritative shared event interface is [EVENT_CONTRACT.md](../../devops/deployment/EVENT_CONTRACT.md); retired shared/contracts and local Compose examples below are historical, not production deployment instructions. See [runtime integration](../../docs/architecture/INTEGRATION.md).
+
 # render — renderer worker (LangChain agent)
 
 Part of the DevOps-ibs pipeline. The renderer is a **RabbitMQ worker** (no HTTP server, no database): it takes a transcript, uses a **LangChain agent** on **Groq `openai/gpt-oss-120b`** to turn it into a structured English document, saves it as Markdown in the shared workspace, and tells the gateway the result and the job status.
@@ -13,7 +15,7 @@ files:  /workspace/transcriber/<job_id>/transcript.txt  ──read──▶  ren
 
 **Other services only ever talk to the renderer through RabbitMQ messages and files on the shared volume.** Section [Integration guide](#integration-guide) is everything a producer or consumer needs.
 
-Team decisions (2026-12-01): messages and paths follow the repo's `shared/contracts` (Notion: "answer sofien"); no database in the workers (only the gateway has one); the pipeline is **English only**; LangChain agent with tools; `job.status` events are published.
+Team decisions (2026-12-01): messages and paths are now recorded in the maintained [event contract](../../devops/deployment/EVENT_CONTRACT.md); no database in the workers (only the gateway has one); the pipeline is **English only**; LangChain agent with tools; `job.status` events are published.
 
 ---
 
