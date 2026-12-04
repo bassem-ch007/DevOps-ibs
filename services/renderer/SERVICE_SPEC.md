@@ -1,7 +1,7 @@
 > **Scope note (2026-12-04):** Approved renderer policy/acceptance targets. Refer to [worker README](README.md), [shared wire contract](../../devops/deployment/EVENT_CONTRACT.md) and [release runbook](../../docs/operations/RELEASES.md) for the implemented deployment. A design target is not automatically evidence of passing runtime tests.
 
 # Renderer — authoritative service specification
-**Approved target, not automatically implemented.** Code `app/`, policies `app/policies.py`, RabbitMQ consumer `app/consumer.py`, Dockerfile in this directory. Read [CORRECTIONS.md](CORRECTIONS.md), [Gateway](../gateway/SERVICE_SPEC.md), [Transcriber](../transcriber/SERVICE_SPEC.md).
+**Approved target, not automatically implemented.** Code `app/`, policies `app/policies.py`, RabbitMQ consumer `app/consumer.py`, Dockerfile in this directory. Read [CORRECTIONS.md](CORRECTIONS.md), [Gateway](../gateway/README.md), [Transcriber](../transcriber/SERVICE_SPEC.md).
 ## Purpose
 Convert an existing English transcript from Groq Whisper to structured English Markdown using existing Groq LLM/LangChain agent (configured `openai/gpt-oss-120b`) and server-owned `course` or `discussion` policies. Publish `document.ready` and `job.status` through RabbitMQ. No SQL, JWT, public HTTP, file download, SMTP or prompt supplied by user.
 ## Inputs
