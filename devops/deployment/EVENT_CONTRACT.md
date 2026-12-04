@@ -1,5 +1,7 @@
 # RabbitMQ event contract — deployment-wide wire interface (v1)
 **Purpose:** One maintained reference for the Gateway, Transcriber, Renderer and DevOps deployment. This replaces the retired `shared/contracts/` documentation folder, **not** the actual event model or payloads. The working implementations in `services/` remain unchanged. Cross-service changes require collaborator review.
+**Implementation status:** This v1 wire interface is implemented by the Gateway, Transcriber and Renderer. Backend images are built through manual GitHub Actions and deployed independently through Ansible. See [runtime integration](../../docs/architecture/INTEGRATION.md) and [Compose](README.md) for the actual deployment.
+
 ## Ownership and network
 `pipeline.events` is a durable topic exchange; `pipeline.dlx` is the direct dead-letter exchange. Four durable quorum queues and four corresponding DLQs:
 | Routing key | Queue | Publisher | Consumer | DLQ |
@@ -75,6 +77,6 @@ UTF-8 JSON, `content_type=application/json`, persistent delivery, `message_id=ev
 }
 ```
 ## On-disk interface
-Same named `pipeline_work` volume mounted at `/workspace` for all 3 apps. Gateway writes `gateway/<job_id>/source.<ext>`; Transcriber writes `transcriber/<job_id>/transcript.txt`; Renderer writes `renderer/<job_id>/result.md` atomically. Only Gateway accesses application DB, owns terminal job status and Gmail SMTP. Cleanup only after email SENT commit. Paths are derived from validated job ID, **never from the untrusted file_path extra field**.
+Same named `pipeline_work` volume mounted at `/workspace` for all 3 apps. Gateway normalizes uploads with ffmpeg and writes `gateway/<job_id>/source.m4a`; Transcriber writes `transcriber/<job_id>/transcript.txt`; Renderer writes `renderer/<job_id>/result.md` atomically. Only Gateway accesses application DB, owns terminal job status and Gmail SMTP. Cleanup only after email SENT commit. Paths are derived from validated job ID, **never from the untrusted file_path extra field**.
 ## Validation and change protocol
 Keep Pydantic event models currently in `services/transcriber/transcript_service/app/schemas.py`, `services/renderer/app/schemas.py`, and Gateway publisher/consumer compatible. Unit and real-broker/manual regression checks cover v1 round-trips, duplicate IDs, reordering, confirmed FAILED before DLQ, 3 retries and post-SENT replay. **Documentation alone does not validate runtime.**
