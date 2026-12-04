@@ -1,8 +1,10 @@
+> **Implementation handoff, originally 2026-12-01.** The authentication API still runs inside the Gateway, but status statements below about deployment being pending are historical. On 2026-12-03 the Gateway was healthy on VM 200 and its API/CORS preflight responded correctly for app, root and www LithoApp domains. Browser login and cookie behavior should still be tested end to end. For **current deployment**, see [Gateway README](../README.md), [API guide](../../../docs/api/README.md) and [release runbook](../../../docs/operations/RELEASES.md).
+
 # Gateway Authentication — Team Handoff
 
 **Project:** DevOps-ibs  
 **Component:** Gateway API  
-**Status:** MVP backend implementation completed; deployment and real-database integration verification remain pending.  
+**Status at original writing (2026-12-01):** MVP backend implementation completed; deployment and real-database integration verification were pending. See current-status note above.  
 **Last updated:** 2026-12-01
 
 This document describes the authentication functionality implemented in the Gateway, its security decisions, and the integration requirements for frontend and DevOps contributors.
