@@ -1,135 +1,114 @@
-# Gateway (FastAPI) — backend entry point
+# Gateway — FastAPI public backend and pipeline coordinator
 
-**Status (2026-12-02): final backend for frontend integration.** Verified end to end in Docker: upload → m4a conversion → transcriber → renderer → email with `result.md` (Mailpit), post-SENT cleanup, broker outage during upload, out-of-order events. 119 unit tests; Postman collection green.
+The Gateway is the **only public backend HTTP service** and the **only application component with PostgreSQL access**. It manages authentication, job creation, durable RabbitMQ dispatch, status/delivery consumers, SMTP email and file cleanup in **one container, one Uvicorn worker**.
 
-**Frontend developers: start with [FRONTEND_REQ.md](FRONTEND_REQ.md)** (API, schemas, states, edge cases; OpenAPI in [openapi.json](openapi.json)).
+Production API: <https://api.lithoapp.online>. Current deployment architecture: [docs/architecture/README.md](../../docs/architecture/README.md). Worker integration: [end-to-end sequence](../../docs/architecture/INTEGRATION.md).
 
-Requirements: [SERVICE_SPEC.md](SERVICE_SPEC.md) (authoritative) · what was corrected: [CORRECTIONS.md](CORRECTIONS.md) · event contract: [../docs/EVENT_CONTRACT.md](../docs/EVENT_CONTRACT.md) · manual API testing: [postman/POSTMAN_GUIDE.md](postman/POSTMAN_GUIDE.md). [GATEWAY_IMPLEMENTATION.md](GATEWAY_IMPLEMENTATION.md) is historical. Sofien's authentication (`app/auth/`, `app/api/routes/auth.py`, `app/middleware/cors.py`, `csrf.py`) is unchanged.
+## Component responsibilities
 
-The gateway is the only public service and the only PostgreSQL client. In **one process** (one Uvicorn worker) it serves the API, converts uploads to `source.m4a`, writes the job and its `audio.ready` event in one transaction (outbox), publishes the outbox to RabbitMQ, consumes `q.status` and `q.delivery`, emails `result.md` over SMTP and deletes the job's files once the email is SENT.
+~~~mermaid
+flowchart TD
+  B[Browser] -->|HTTPS via Tunnel| A[Gateway HTTP]
+  A --> AUTH[Auth / sessions]
+  A --> UP[Audio validation + ffmpeg]
+  A --> JOB[Jobs + transactional outbox]
+  AUTH <--> DB[(PostgreSQL)]
+  JOB <--> DB
+  JOB --> PUB[Outbox publisher]
+  PUB --> MQ[(RabbitMQ)]
+  MQ --> CONS[q.status and q.delivery consumers]
+  CONS --> DB
+  CONS --> MAIL[SMTP email supervisor]
+  MAIL --> CLEAN[Post-SENT file cleanup]
+  UP --- V[(Shared /workspace)]
+  CLEAN --- V
+~~~
 
-```
-browser ──HTTP──▶ gateway ──audio.ready──▶ transcriber ──transcript.ready──▶ renderer
-                    ▲  │                         │ job.status                   │ job.status, document.ready
-                    │  └── PostgreSQL            ▼                              ▼
-                    └────────────── q.status / q.delivery ◀────────────────────┘
-                    └── SMTP (Gmail) ──▶ user's registered email (result.md attached)
-```
+### Inside the Gateway
 
-## API for the frontend
+- **HTTP and auth:** Register, login, me and logout; Argon2 password hashing, signed JWT in a Secure HttpOnly SameSite=Lax cookie, stored server-side sessions and revocation. Mutation requests require trusted Origin and the presence of <code>X-CSRF-Token</code>. This is not a cryptographically bound CSRF token.
+- **Upload:** Validate one English audio file (mp3/wav/m4a/flac, max **24,000,000 decimal bytes**), check file signature, normalize with ffmpeg to <code>/workspace/gateway/&lt;job_id&gt;/source.m4a</code>, and commit one <code>jobs</code> row with one initial <code>outbox_events</code> row.
+- **Broker:** Async outbox publisher sends <code>audio.ready</code> with confirms; the same process consumes <code>q.status</code> and <code>q.delivery</code>. Stage state is monotonic and events are deduplicated in <code>processed_events</code>.
+- **Email:** On valid <code>document.ready</code>, register successful processing and allow the internal SMTP supervisor to send <code>result.md</code> to the user's stored email. Commit email state; clean up all three per-job workspace folders only after <code>SENT</code>.
+- **Operational health:** <code>/health/live</code> says the process is alive; <code>/health/ready</code> requires PostgreSQL and separately reports broker availability (a down broker does not force HTTP 503, because the outbox persists work).
 
-Base URL: `https://api.lithoapp.online` (production), `http://localhost:8000` (local compose). Interactive docs: `/docs`.
+## Public API contract
 
-**Every request** from the browser: `fetch(url, { credentials: "include", ... })` so the session cookie is sent.
-**Every POST** additionally needs:
-- the browser's own `Origin` header, which must be listed in `ALLOWED_ORIGINS` (otherwise `403`);
-- an `X-CSRF-Token` header with any non-empty value (only its presence is checked — accepted MVP limitation, GW-12).
-
-Errors are always JSON: `{"detail": "<message>"}` (FastAPI validation errors: `{"detail": [ ... ]}`).
-
-| Method & path | Body | Success | Errors |
-|---|---|---|---|
-| `POST /auth/register` | JSON `{email, password (12–128 chars), full_name?}` | `201 {id, email, is_active}` | `409` email exists, `422` |
-| `POST /auth/login` | JSON `{email, password}` | `200 {id, email, is_active}` + cookie `access_token` (HttpOnly, Secure, SameSite=Lax, 7 days) | `401` |
-| `GET /auth/me` | – | `200 {id, email, is_active}` | `401` |
-| `POST /auth/logout` | – | `204`, cookie cleared | – |
-| `POST /jobs` | multipart: `audio` (file), `render_type` = `course`\|`discussion`, optional `language` (only `en`) | `202 {"job_id": "<uuid>", "status": "QUEUED"}` | `401`, `403`, `413` over 24,000,000 bytes, `422` format / content / language / render type / undecodable |
-| `GET /jobs/{job_id}` | – | `200` job (below), owner only | `401`, `404` (unknown or someone else's) |
-| `GET /health/live` | – | `200 {"status": "alive"}` | – |
-| `GET /health/ready` | – | `200 {"status": "ready", "checks": {database, message_broker}}` | `503` database down |
-
-Accepted audio: English `.mp3`, `.wav`, `.m4a`, `.flac`, at most **24,000,000 bytes**. The file is checked (signature), then converted with ffmpeg to `source.m4a` (AAC, mono, 16 kHz) before the job is queued; anything ffmpeg cannot decode is refused with `422`.
-
-`GET /jobs/{job_id}` response:
-
-```json
-{
-  "job_id": "bbef280f-00c1-489a-8cf8-57532162b72f",
-  "render_type": "course",
-  "status": "PROCESSING",
-  "stage": "RENDERING",
-  "error_code": null,
-  "email_status": "PENDING",
-  "email_error_code": null,
-  "created_at": "2026-12-02T01:41:53.512988+00:00",
-  "updated_at": "2026-12-02T01:42:00.101000+00:00",
-  "completed_at": null,
-  "email_sent_at": null
-}
-```
-
-| Field | Values | Show the user |
+| Method | Path | Result |
 |---|---|---|
-| `status` | `QUEUED`, `PROCESSING`, `SUCCEEDED`, `FAILED` | overall state |
-| `stage` | `QUEUED`, `TRANSCRIBING`, `RENDERING`, `COMPLETED` (on `FAILED`: the stage that failed) | progress step |
-| `error_code` | `null` or a short code; while `PROCESSING` it is the reason of a pending retry | "retrying…" / failure reason |
-| `email_status` | `PENDING`, `SENDING`, `SENT`, `FAILED` | `SENT` = accepted by the mail server: "Check your inbox or spam folder" |
-| `email_error_code` | `null` or a short code | email problem (processing still succeeded) |
+| POST | <code>/auth/register</code> | 201 user; does not implicitly authenticate |
+| POST | <code>/auth/login</code> | 200 user + session cookie |
+| GET | <code>/auth/me</code> | Current user / 401 |
+| POST | <code>/auth/logout</code> | 204 and cookie removal |
+| POST | <code>/jobs</code> | 202 <code>{job_id,status:QUEUED}</code> |
+| GET | <code>/jobs/{job_id}</code> | Only that user's job, including stage, status, error and email fields |
+| GET | <code>/health/live</code> | 200 alive |
+| GET | <code>/health/ready</code> | 200 or 503; separate database and broker checks |
 
-Poll `GET /jobs/{id}` every 3–5 s until `status == "FAILED"` or `email_status` is `SENT`/`FAILED`. There is no list endpoint, download route or document preview (not approved); the document is only emailed.
+The Gateway has **no Markdown download or preview route**, no arbitrary file access, and no job listing API. See [OpenAPI JSON](openapi.json) and [API summary](../../docs/api/README.md) for the frontend contract.
 
-## Configuration
+### Job and email states
 
-`gateway/.env` (copy [.env.example](.env.example); it documents every variable). In compose, `DATABASE_URL` and `RABBITMQ_URL` come from the root `.env`; everything else from `gateway/.env`:
+A job has status <code>QUEUED</code>, <code>PROCESSING</code>, <code>SUCCEEDED</code> or <code>FAILED</code>, and stage <code>QUEUED</code>, <code>TRANSCRIBING</code>, <code>RENDERING</code> or <code>COMPLETED</code>. Email status is tracked independently as <code>PENDING</code>, <code>SENDING</code>, <code>SENT</code> or <code>FAILED</code>. A successful conversion or render does not imply the mail was accepted; <code>SENT</code> means SMTP acceptance, **not inbox delivery**.
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `JWT_SECRET_KEY` | **required** (32+ chars) | session signing key |
-| `ALLOWED_ORIGINS` | `https://app.lithoapp.online` | comma-separated frontend origins (no `*`) |
-| `SMTP_HOST`, `SMTP_PORT` | **required**, `587` | Gmail: `smtp.gmail.com`, `587` |
-| `SMTP_USERNAME`, `SMTP_PASSWORD` | empty | Gmail address + Google App Password (empty for Mailpit) |
-| `SMTP_FROM_ADDRESS`, `SMTP_FROM_NAME` | **required**, `DevOps-ibs` | sender |
-| `APP_NAME`, `APP_URL` | `DevOps-ibs`, `https://app.lithoapp.online` | product name and "Back to …" link in the email |
-| `SMTP_SECURITY` | `auto` | `auto` (SSL on 465, else STARTTLS), `starttls`, `ssl`, `none` (local test server) |
-| `EMAIL_MAX_ATTEMPTS` | `3` | then `email_status=FAILED` |
-| `MAX_UPLOAD_BYTES` | `24000000` | may be lowered, never raised |
-| `AUDIO_BITRATE`, `CONVERSION_TIMEOUT_SECONDS` | `32k`, `180` | m4a conversion |
-| `EVENT_MAX_ATTEMPTS` | `3` | gateway retries of a q.status / q.delivery message before its DLQ |
-| `SESSION_LIFETIME_DAYS` | `7` | 1–30 |
-| `DATABASE_URL`, `RABBITMQ_URL` | from compose | `postgresql+psycopg://…`, `amqp://…` |
-| `WORKSPACE_DIR`, `GATEWAY_WORK_DIR` | `/workspace`, `/workspace/gateway` | shared volume |
+## Database and messaging
 
-## Run
+The five application tables are <code>users</code>, <code>sessions</code>, <code>jobs</code>, <code>outbox_events</code>, and <code>processed_events</code>. <code>alembic_version</code> is migration metadata, not a sixth business table.
 
-```powershell
-docker compose --profile mail up -d --build
-```
+~~~mermaid
+erDiagram
+  users ||--o{ sessions : has
+  users ||--o{ jobs : submits
+  jobs ||--o{ outbox_events : publishes
+  jobs ||--o{ processed_events : deduplicates
+~~~
 
-Starts PostgreSQL, RabbitMQ, gateway (port `GATEWAY_PORT`, default 8000), transcriber, renderer and Mailpit (http://localhost:8025, local email testing only; drop `--profile mail` with real SMTP). Then follow [postman/POSTMAN_GUIDE.md](postman/POSTMAN_GUIDE.md).
+The Gateway publishes <code>audio.ready</code> and consumes <code>job.status</code> and <code>document.ready</code> through RabbitMQ. Transcriber and Renderer own their Groq tasks and have **no database credentials**. Message payloads are metadata; the three workers share a Docker volume for the actual audio/transcript/Markdown files. See [v1 event contract](../../devops/deployment/EVENT_CONTRACT.md).
 
-**Database schema.** No Alembic at startup (SERVICE_SPEC). [db/init/01_gateway_schema.sql](db/init/01_gateway_schema.sql), generated from the migrations with `alembic upgrade head --sql`, is mounted into PostgreSQL's init folder and runs when the data volume is created. For an existing volume apply it once (command in the file header). After adding a migration: regenerate the file and run `alembic upgrade head` on existing databases (`docker compose run --rm gateway alembic upgrade head`); `alembic check` confirms models and database match.
+### Database initialization is not automatic migration
 
-## Tests
+The production Compose mounts [db/init/01_gateway_schema.sql](db/init/01_gateway_schema.sql) into the Postgres init directory. It runs on **first database volume initialization only**. Existing volumes do not rerun bootstrap SQL after restart. Alembic revisions exist under [migrations](migrations/); the deployed Ansible role does **not** run <code>alembic upgrade head</code>. Plan backups and data migrations explicitly for schema-changing releases.
 
-```powershell
-docker compose --profile test run --rm gateway-tests
-```
+## Production configuration and deployment
 
-Runs in the image with ffmpeg (real conversions of the four formats, exact 24,000,000 / 24,000,001 boundary). Lint: `docker compose --profile test run --rm gateway-tests ruff check app tests`. No database or broker needed: they are mocked; the cross-service behaviour is covered by the Postman/Newman run.
+Production runtime values are rendered from Ansible Vault into the VM's root-owned <code>/opt/devops-ibs/runtime/.env</code>. Gateway connects to <code>postgres:5432</code>, <code>rabbitmq:5672</code>, and outbound SMTP; it runs on both Docker <code>edge</code> and <code>backend</code> networks. The tunnel route is <code>api.lithoapp.online</code> → <code>gateway:8000</code>. Only Gateway's port 8000 is exposed to its Docker networks, not published on the guest host interface.
 
-## How it behaves
+The production allowlist is three HTTPS origins: <code>https://app.lithoapp.online</code>, <code>https://lithoapp.online</code>, and <code>https://www.lithoapp.online</code>. Cookie-based browser access requires frontend <code>credentials: include</code> and the header/origin policy.
 
-- **Upload:** stream to `.upload.part` (limit checked while streaming; bodies over the limit are cut off before parsing) → signature check → ffmpeg → `source.m4a` → job row + outbox row in one commit → `202`. Any failure removes the job folder and rolls back.
-- **Outbox:** a background loop publishes unpublished `audio.ready` rows with publisher confirms; uploads keep working while RabbitMQ is down (`/health/ready` stays 200 and reports the broker).
-- **Job state** ([app/jobs/service.py](app/jobs/service.py)): monotonic. Final jobs never change; stages never go back; within a stage an older worker attempt never overrides a newer one, and STARTED never overrides its attempt's outcome; a stage that SUCCEEDED ignores later reports. `document.ready` completes the job only if `result.md` is a valid non-empty UTF-8 file, and may arrive before `RENDERING SUCCEEDED`. Duplicates are skipped through `processed_events`.
-- **Event retries:** a temporary failure (database down, `result.md` not visible) republishes the message to its own queue with an `x-gateway-retry` AMQP header — the worker's `attempt` in the payload is never changed — and dead-letters it after `EVENT_MAX_ATTEMPTS`. Malformed or unknown-job events go straight to the DLQ.
-- **Email:** SUCCEEDED/COMPLETED jobs are claimed (`FOR UPDATE SKIP LOCKED`), sent to the user's registered address as HTML + plain text ([app/email_template.py](app/email_template.py): greeting, `result.md` attached, link back to the app, thank-you; no job id or technical detail) with a stable hashed `Message-ID` per job, retried with backoff, `FAILED` after `EMAIL_MAX_ATTEMPTS`; a crash while `SENDING` is retried after 3 minutes (a rare duplicate email is accepted).
-- **Cleanup:** after `SENT` is committed, the job's `gateway/`, `transcriber/` and `renderer/` folders are deleted (`files_cleaned_at`); failures are retried every cycle. Database rows are kept.
-- **Monitoring:** `python -m app.monitoring` prints aggregate counters (queued, stuck stages, email failures, outbox backlog) for Nagios.
+The **manual** GitHub Actions backend CI builds/tests the selected service and pushes **only full SHA-tagged images**. Ansible can deploy Gateway only, with either an explicit SHA or <code>image_tag=latest</code> (resolved on the controller to the most recently published SHA). The latter does *not* request a Docker <code>:latest</code> tag. See the [release runbook](../../docs/operations/RELEASES.md).
 
 ## Code map
 
-| Path | Role |
+| Code | Responsibility |
 |---|---|
-| `app/main.py` | app, lifespan, middleware, health |
-| `app/config.py` | settings (env) |
-| `app/api/routes/auth.py`, `app/auth/` | authentication (unchanged) |
-| `app/api/routes/jobs.py` | `POST /jobs`, `GET /jobs/{id}` |
-| `app/jobs/audio.py` | signature check, ffmpeg conversion |
-| `app/jobs/service.py` | job state machine, event consumption |
-| `app/pipeline.py` | RabbitMQ topology, outbox, consumers, retries, SMTP, cleanup |
-| `app/middleware/` | CORS, CSRF (unchanged), upload size guard |
-| `app/monitoring.py` | Nagios counters |
-| `migrations/`, `db/init/` | Alembic history, generated init SQL |
-| `postman/` | Postman collection and guide |
-| `tests/` | unit tests |
+| [app/main.py](app/main.py) | FastAPI, middleware, lifespan, health |
+| [app/config.py](app/config.py) | Validated environment settings |
+| [app/api/routes/auth.py](app/api/routes/auth.py), [app/auth/](app/auth/) | Authentication and session ownership |
+| [app/api/routes/jobs.py](app/api/routes/jobs.py) | Audio upload, job status endpoints |
+| [app/jobs/audio.py](app/jobs/audio.py) | File validation and ffmpeg normalization |
+| [app/jobs/service.py](app/jobs/service.py) | State ordering, status consumption, result validation |
+| [app/pipeline.py](app/pipeline.py) | Outbox, RabbitMQ consumers, SMTP, retries and cleanup |
+| [app/middleware/](app/middleware/) | CORS, Origin/CSRF header, upload limit |
+| [app/monitoring.py](app/monitoring.py) | Read-only aggregate counters for optional monitoring |
+| [db/init/](db/init/), [migrations/](migrations/) | Fresh DB bootstrap SQL, Alembic revisions |
+| [tests/](tests/) | Unit and contract tests |
+
+## Tests and operational checks
+
+GitHub CI builds the Gateway test Docker target and runs its tests before publishing a runtime image. For local testing the Python project is in [pyproject.toml](pyproject.toml); tests use mocks for DB/broker under [tests/](tests/).
+
+From the **Proxmox Ansible controller**:
+
+~~~bash
+source /opt/devops-ibs/ansible-venv/bin/activate
+cd /opt/devops-ibs/ansible
+ansible app_servers -b -m shell \
+  -a 'cd /opt/devops-ibs/runtime && docker compose ps gateway'
+ansible app_servers -b -m shell \
+  -a 'cd /opt/devops-ibs/runtime && docker compose logs --tail=30 gateway'
+curl -fsS https://api.lithoapp.online/health/ready
+~~~
+
+The live Gateway SHA <code>8d8f5e80db7124947502e2898798e6bfc4c686ae</code> was confirmed healthy on VM 200, with public readiness HTTP 200 and three accepted CORS preflights, on 2026-12-03. Those facts alone do not prove login, Groq and Gmail work for every production job. No deployed Nagios server, Jenkins pipeline, automatic migration or automatic rollback is evidenced by this repository.
+
+For design history, see [GATEWAY_IMPLEMENTATION.md](GATEWAY_IMPLEMENTATION.md) and [AUTHENTICATION_HANDOFF.md](docs/AUTHENTICATION_HANDOFF.md); source and current contracts take precedence over superseded implementation proposals.
