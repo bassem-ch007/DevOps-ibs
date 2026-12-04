@@ -1,54 +1,52 @@
-# Gateway — mock service structure and runtime contract
+# Gateway architecture — implemented service boundary
 
-**Owner:** backend branch. **Only** application container with PostgreSQL credentials. This is an integration specification, not implemented business logic.
+**Current implementation, 2026-12-04.** The Gateway is a single FastAPI process on the application VM and has four internal responsibilities: HTTP/auth, upload + SQL outbox, RabbitMQ status/delivery, and SMTP/cleanup. It is not a mock service or a separate microservice for every task.
 
-```text
-services/gateway/
-├── Dockerfile.example
-├── requirements.example.txt
-├── app/
-│   ├── main.py              # FastAPI instance + lifespan / consumer supervision
-│   ├── config.py            # Environment validation
-│   ├── api/                 # auth, upload, job status endpoints
-│   ├── auth/                # password hashing, JWT cookies, authorization
-│   ├── jobs/                # job state, SQL models, migrations
-│   ├── messaging/           # publisher, q.delivery and q.status consumers
-│   └── delivery/            # SMTP attachment sender + cleanup
-└── tests/
-```
+~~~mermaid
+flowchart TD
+  H[HTTPS via Cloudflare Tunnel] --> GW[Gateway / FastAPI]
+  GW --> AUTH[auth + sessions]
+  GW --> UP[upload + ffmpeg]
+  UP --> DB[(PostgreSQL)]
+  GW --> PUB[outbox publisher]
+  PUB --> MQ[(RabbitMQ)]
+  MQ --> STATUS[q.status + q.delivery consumers]
+  STATUS --> DB
+  STATUS --> EMAIL[SMTP supervisor / cleanup]
+  GW --- V[(pipeline_work shared volume)]
+  EMAIL --- V
+  MQ --> W[Transcriber and Renderer]
+  W --- V
+~~~
 
-## Role
+## Network and trust responsibilities
 
-1. `POST /jobs`: authenticate user, validate audio, write `/workspace/gateway/<job_uuid>/source.<ext>` atomically, commit job `QUEUED` + internal outbox event record in PostgreSQL, respond HTTP 202.
-2. Internal reliable publisher sends `audio.ready` to RabbitMQ, with publisher confirms and resend of unpublished records after crash/reconnect. **No separate gateway-outbox container.**
-3. Supervised background consumer of `q.status` updates only this service's PostgreSQL job states. Process out-of-order status events monotonically and idempotently.
-4. Supervised background consumer of `q.delivery` receives `document.ready`, attaches `/workspace/renderer/<job_uuid>/result.md`, sends it to user's registered email via SMTP TLS, records email state and cleans up job files.
-5. Expose `GET /health/live`, `GET /health/ready` and authenticated `GET /jobs/{id}` status-only. **Never return Markdown bytes or a download URL.**
+| Boundary | Implemented behavior |
+|---|---|
+| Browser → Gateway | HTTPS through Cloudflare Tunnel, credentialed CORS with three LithoApp origins, Secure HttpOnly session cookie |
+| Gateway → PostgreSQL | Exclusive application DB access; five business/technical application tables and Alembic metadata |
+| Gateway → RabbitMQ | Topic event publisher (transactional outbox), consumers for q.status and q.delivery |
+| Gateway → SMTP | Gmail provider via TLS, result.md attachment, status persisted and temporary files deleted only after SENT |
+| Workers → Gateway | **Asynchronous events**, never HTTP calls or shared database connections |
+| Gateway → /workspace | Creates normalized source.m4a, checks renderer output file, cleans per-job folders |
 
-## Runtime dependencies and Compose
+The canonical runtime sets one Uvicorn worker (<code>--workers 1</code>) so the internal background supervisors are not unintentionally duplicated. Compose places Gateway on both <code>devops-ibs_edge</code> and <code>devops-ibs_backend</code>; database, broker and worker containers live on backend only.
 
-- Docker Hub image: `<namespace>/devops-ibs-gateway:<sha-tag>`.
-- Entrypoint: `uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1`. One worker avoids multiple background consumers accidentally starting; supervisor must handle failures and shutdown safely.
-- Docker networks: `edge` (Cloudflare Tunnel to port 8000), `backend` (RabbitMQ + PostgreSQL).
-- Inject: `DATABASE_URL`, `RABBITMQ_URL`, `JWT_SECRET_KEY`, `ALLOWED_ORIGINS`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_ADDRESS`, `GATEWAY_WORK_DIR`.
-- Shared file volume: `pipeline_work:/workspace`.
-- Uses PostgreSQL on `postgres:5432`, RabbitMQ on `rabbitmq:5672`, outgoing SMTP to provider. Does **not** need `GROQ_API_KEY`.
-- Dependencies: FastAPI, Uvicorn, Pydantic, PostgreSQL driver/ORM, async RabbitMQ client, JWT/password-hashing library, SMTP client. Final pins owned by backend team.
+## Lifecycle and reliability
 
-## Events and payloads
+1. An authenticated upload is validated (English, supported file, max 24,000,000 bytes) and converted to <code>source.m4a</code>.
+2. Gateway commits <code>jobs</code> and <code>outbox_events</code> in one database transaction; then its background publisher sends <code>audio.ready</code> with confirmation.
+3. Workers perform transcription and Markdown generation and emit <code>job.status</code> plus <code>document.ready</code>.
+4. Gateway applies statuses idempotently/monotonically, validates <code>result.md</code>, sends Gmail and persists independent email status.
+5. After SMTP <code>SENT</code> is committed, Gateway removes the three temporary job folders. The database record remains.
 
-Publishes `audio.ready`: `{event_id,event_type,job_id,render_type,audio_filename,schema_version,attempt,created_at}`. Only validated filename, never user-controlled absolute file path.
+RabbitMQ provides **at-least-once delivery**, not exactly-once processing. Out-of-order status, retries, DLQs and file reuse are documented in [the runtime integration guide](../../docs/architecture/INTEGRATION.md) and [the v1 event contract](../../devops/deployment/EVENT_CONTRACT.md).
 
-Consumes `job.status`: `{event_id,event_type,job_id,stage,status,attempt,error_code,schema_version,created_at}`. No worker DB access: gateway maps this into `jobs`/optional `job_events` tables.
+## Source code and operator guides
 
-Consumes `document.ready`: `{event_id,event_type,job_id,schema_version,attempt,created_at}`. The gateway retrieves email address from its DB, not from the message.
-
-Examples: [devops/deployment/EVENT_CONTRACT.md](../../devops/deployment/EVENT_CONTRACT.md). The RabbitMQ broker is not a durable job log; database status is authoritative. If SMTP fails, retry delivery without restarting Whisper/LLM. SMTP accepted does not prove final inbox delivery; retries can duplicate email after ambiguous remote acceptance.
-
-## Frontend contract
-
-`POST /auth/login`, `POST /auth/logout`, `GET /auth/me`, optional `POST /auth/register`, `POST /jobs`, `GET /jobs/{id}`, `GET /health/live`, `GET /health/ready`.
-
-JWT in `Secure; HttpOnly` host-only cookie, explicit credentialed CORS, CSRF defenses, rate limits and owner checks. No file retrieval route.
-
-**Implementation owner:** Sofien/backend team decides exact package layout and migrations, while keeping the interface stable or coordinating any changes through a PR.
+- [Gateway README](README.md) — HTTP endpoints, schemas, responsibilities and source map.
+- [Pipeline implementation](app/pipeline.py) — actual outbox, consumers, SMTP and cleanup.
+- [Auth code](app/auth/) and [HTTP routes](app/api/routes/) — cookie session and user-owned jobs.
+- [Compose](../../devops/deployment/README.md) — networks and persistent volumes.
+- [Ansible](../../devops/ansible/README.md) — image release and server management.
+- [Historical design handoff](GATEWAY_IMPLEMENTATION.md) — design notes which may no longer match the current code.
